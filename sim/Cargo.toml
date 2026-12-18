@@ -1,0 +1,18 @@
+[package]
+name = "thumbpad-sim"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[features]
+default = []
+window = ["embedded-graphics-simulator/with-sdl"]
+
+[dependencies]
+thumbpad-ui = { path = "../ui" }
+embedded-graphics = "0.8"
+embedded-graphics-simulator = { version = "0.8", default-features = false }
+
+[[bin]]
+name = "window"
+required-features = ["window"]

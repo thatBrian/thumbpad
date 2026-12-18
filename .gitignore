@@ -1,0 +1,6 @@
+target/
+shots/
+thumby-backup/
+stock-firmware/
+*.uf2
+firmware/target/

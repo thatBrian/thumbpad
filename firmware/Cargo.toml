@@ -1,0 +1,26 @@
+[package]
+name = "thumbpad-firmware"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+embassy-executor = { version = "0.10", features = ["platform-cortex-m", "executor-thread"] }
+embassy-rp = { version = "0.10", features = ["rp235xa", "time-driver", "critical-section-impl", "binary-info"] }
+embassy-time = "0.5"
+embassy-usb = "0.6"
+embassy-futures = "0.1"
+embassy-sync = "0.8"
+static_cell = "2"
+embedded-graphics = "0.8"
+cortex-m = "0.7"
+cortex-m-rt = "0.7"
+panic-halt = "1"
+thumbpad-ui = { path = "../ui" }
+
+[profile.release]
+opt-level = "s"
+lto = true
+debug = 2
