@@ -1,0 +1,34 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="native.css"><style>
+.wrap{grid-template-columns:220px 1fr 300px}
+main{padding:26px 32px}
+h2{font-size:22px;font-weight:600}.sub{color:var(--mute);margin:4px 0 18px}
+table{width:100%;border-collapse:collapse}
+th{font-size:11px;color:var(--mute);text-align:left;font-weight:600;padding:6px 8px;border-bottom:1px solid var(--line)}
+td{padding:9px 8px;border-bottom:1px solid var(--soft)}
+td.b{width:120px;font-weight:600}
+.sel td{background:var(--sel)}
+.pop{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:6px;padding:3px 8px;background:#fff}
+.pop:after{content:"⌃";transform:rotate(180deg);color:var(--mute);font-size:10px}
+.prev{border-left:1px solid var(--line);background:#FAFAF9;padding:22px;text-align:center}
+.prev .mir img{width:240px;height:240px}
+.mini{display:flex;justify-content:space-between;align-items:center;margin:18px 10px}
+.pad{display:grid;grid-template-columns:repeat(3,26px);gap:2px}.pad i{height:26px;border-radius:5px;background:#E2E2E0}.pad i:nth-child(odd){visibility:hidden}
+.fb i{display:inline-grid;place-items:center;width:36px;height:36px;border-radius:50%;background:#E2E2E0;margin-left:6px;font-style:normal;font-weight:600}.fb i.on{background:var(--blue);color:#fff}
+.test{font-size:12px;color:var(--mute);line-height:1.6}
+</style></head><body>
+<div class="dots"><i></i><i></i><i></i></div>
+<div class="top"><h1>Thumbpad Studio</h1><span class="st">● Connected</span><div class="tabs"><span class="on">Gamepad</span><span>Macros</span></div><div class="acts"><span>Revert</span><span class="p">Push to Thumbpad</span></div></div>
+<div class="wrap"><aside class="side"><h4>Profiles</h4><div class="row sel">🎮 Default<em>active</em></div><div class="row">🕹 Retro emulators</div><div class="row">🎬 Video editing</div><div class="row">📊 Slides clicker</div><div class="new">＋ New profile</div></aside>
+<main><h2>Default</h2><p class="sub">Shows up on the computer as <span class="pop">Generic gamepad</span></p>
+<table><tr><th>Button</th><th>Sends</th><th>Detail</th><th>While held</th></tr>
+<tr><td class="b">D-pad</td><td><span class="pop">D-pad</span></td><td class="mute">8 directions</td><td class="mute">—</td></tr>
+<tr class="sel"><td class="b">A</td><td><span class="pop">Keyboard key</span></td><td><span class="kc">Space</span></td><td><span class="pop">Hold down</span></td></tr>
+<tr><td class="b">B</td><td><span class="pop">Macro</span></td><td><span class="pop">Mac / Screenshot area</span></td><td class="mute">Runs once</td></tr>
+<tr><td class="b">L</td><td><span class="pop">Gamepad button</span></td><td><span class="pill">L1</span></td><td class="mute">—</td></tr>
+<tr><td class="b">R</td><td><span class="pop">Gamepad button</span></td><td><span class="pill">R1</span></td><td class="mute">—</td></tr>
+<tr><td class="b">Menu</td><td><span class="pop">Gamepad button</span></td><td><span class="pill">Start</span></td><td class="mute">Hold 1 s for the Thumbpad menu</td></tr></table>
+</main>
+<div class="prev"><div class="h4" style="text-align:left">Try it</div><div class="mir"><img src="screen.png"></div>
+<div class="mini"><div class="pad"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="fb"><i>B</i><i class="on">A</i></div></div>
+<p class="test">Press buttons on the Thumby: the row lights up and you see what the computer receives.<br><b style="color:var(--ink)">Last: A → Space</b></p></div></div>
+</body></html>

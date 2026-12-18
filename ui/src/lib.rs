@@ -74,6 +74,49 @@ pub enum Mode {
     Macros,
 }
 
+/// The macros and how they are filed into folders.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Library<'a> {
+    pub names: &'a [&'a str],
+    /// For each macro, its folder; `NO_FOLDER` (or a missing entry) = none.
+    pub folder_of: &'a [u8],
+    pub folders: &'a [&'a str],
+}
+
+pub const NO_FOLDER: u8 = 0xFF;
+
+/// One line of the macro list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Row {
+    Folder(usize),
+    Macro(usize),
+}
+
+impl<'a> Library<'a> {
+    fn filed(&self, i: usize) -> Option<usize> {
+        let f = self.folder_of.get(i).copied().unwrap_or(NO_FOLDER) as usize;
+        (f < self.folders.len()).then_some(f)
+    }
+
+    /// The list inside `folder`, or the top level: folders first, then the
+    /// macros that are in none.
+    pub fn rows(self, folder: Option<usize>) -> impl Iterator<Item = Row> + 'a {
+        let folders = if folder.is_none() { self.folders.len() } else { 0 };
+        (0..folders)
+            .map(Row::Folder)
+            .chain((0..self.names.len()).filter(move |i| self.filed(*i) == folder).map(Row::Macro))
+    }
+
+    pub fn name(&self, row: Row) -> &'a str {
+        match row {
+            Row::Folder(f) => self.folders.get(f),
+            Row::Macro(i) => self.names.get(i),
+        }
+        .copied()
+        .unwrap_or("")
+    }
+}
+
 /// Everything the UI needs to draw one frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Screen<'a> {
@@ -83,7 +126,9 @@ pub enum Screen<'a> {
     Gamepad { buttons: Buttons, usb_connected: bool },
     /// Macro mode: scrollable list; `toast` shows a "sent" banner.
     MacroList {
-        names: &'a [&'a str],
+        lib: Library<'a>,
+        folder: Option<usize>,
+        /// Index into `lib.rows(folder)`.
         selected: usize,
         toast: Option<&'a str>,
     },
@@ -94,7 +139,7 @@ pub fn draw<D: DrawTarget<Color = Rgb565>>(screen: &Screen, d: &mut D) -> Result
     match *screen {
         Screen::ModePicker { selected } => mode_picker(d, selected),
         Screen::Gamepad { buttons, usb_connected } => gamepad(d, buttons, usb_connected),
-        Screen::MacroList { names, selected, toast } => macro_list(d, names, selected, toast),
+        Screen::MacroList { lib, folder, selected, toast } => macro_list(d, lib, folder, selected, toast),
     }
 }
 
@@ -432,16 +477,19 @@ fn gamepad<D: DrawTarget<Color = Rgb565>>(
 
 fn macro_list<D: DrawTarget<Color = Rgb565>>(
     d: &mut D,
-    names: &[&str],
+    lib: Library,
+    folder: Option<usize>,
     selected: usize,
     toast: Option<&str>,
 ) -> Result<(), D::Error> {
-    header(d, "MACROS", Some(("KBD", ACCENT)))?;
+    let title = folder.map_or("MACROS", |f| truncate(lib.name(Row::Folder(f)), 13));
+    header(d, title, Some(("KBD", ACCENT)))?;
 
-    if names.is_empty() {
+    let count = lib.rows(folder).count();
+    if count == 0 {
         text(
             d,
-            "No macros yet",
+            if folder.is_some() { "Empty folder" } else { "No macros yet" },
             Point::new(64, 58),
             MonoTextStyle::new(&FONT_6X10, TEXT),
             Alignment::Center,
@@ -456,13 +504,13 @@ fn macro_list<D: DrawTarget<Color = Rgb565>>(
         return footer(d, &[("B", "back")]);
     }
 
-    let selected = selected.min(names.len() - 1);
+    let selected = selected.min(count - 1);
     // Keep the selection visible, scrolling as late as possible.
-    let first = selected.saturating_sub(VISIBLE_ROWS - 1).min(names.len().saturating_sub(VISIBLE_ROWS));
-    let scrolls = names.len() > VISIBLE_ROWS;
+    let first = selected.saturating_sub(VISIBLE_ROWS - 1).min(count.saturating_sub(VISIBLE_ROWS));
+    let scrolls = count > VISIBLE_ROWS;
     let row_w = if scrolls { WIDTH - 12 } else { WIDTH - 8 };
 
-    for (slot, (i, name)) in names.iter().enumerate().skip(first).take(VISIBLE_ROWS).enumerate() {
+    for (slot, (i, entry)) in lib.rows(folder).enumerate().skip(first).take(VISIBLE_ROWS).enumerate() {
         let y = LIST_TOP + slot as i32 * ROW_H as i32;
         let row = Rectangle::new(Point::new(4, y), Size::new(row_w, ROW_H - 2));
         let active = i == selected;
@@ -473,8 +521,18 @@ fn macro_list<D: DrawTarget<Color = Rgb565>>(
         }
         let fg = if active { ON_ACCENT } else { TEXT };
         let style = MonoTextStyle::new(&FONT_6X10, fg);
-        let at = Point::new(row.top_left.x + 6, row.center().y);
-        let max = if scrolls { MAX_NAME_CHARS - 1 } else { MAX_NAME_CHARS };
+        let name = lib.name(entry);
+        let mut at = Point::new(row.top_left.x + 6, row.center().y);
+        let mut max = if scrolls { MAX_NAME_CHARS - 1 } else { MAX_NAME_CHARS };
+        if let Row::Folder(_) = entry {
+            let c = if active { ON_ACCENT } else { ACCENT_2 };
+            Rectangle::new(at + Point::new(0, -4), Size::new(5, 2)).into_styled(fill(c)).draw(d)?;
+            Rectangle::new(at + Point::new(0, -2), Size::new(11, 7)).into_styled(fill(c)).draw(d)?;
+            let tip = Point::new(row.top_left.x + row_w as i32 - 5, at.y);
+            Triangle::new(tip, tip + Point::new(-3, -3), tip + Point::new(-3, 3)).into_styled(fill(fg)).draw(d)?;
+            at.x += 16;
+            max -= 4;
+        }
         if name.chars().count() > max {
             let cut = truncate(name, max - 2);
             text(d, cut, at, style, Alignment::Left)?;
@@ -490,8 +548,8 @@ fn macro_list<D: DrawTarget<Color = Rgb565>>(
         RoundedRectangle::with_equal_corners(track, Size::new(1, 1))
             .into_styled(fill(SURFACE))
             .draw(d)?;
-        let thumb_h = (track_h * VISIBLE_ROWS as u32 / names.len() as u32).max(6);
-        let max_first = names.len() - VISIBLE_ROWS;
+        let thumb_h = (track_h * VISIBLE_ROWS as u32 / count as u32).max(6);
+        let max_first = count - VISIBLE_ROWS;
         let thumb_y = LIST_TOP + ((track_h - thumb_h) * first as u32 / max_first as u32) as i32;
         RoundedRectangle::with_equal_corners(
             Rectangle::new(Point::new(WIDTH as i32 - 6, thumb_y), Size::new(3, thumb_h)),
@@ -535,5 +593,6 @@ fn macro_list<D: DrawTarget<Color = Rgb565>>(
         )?;
     }
 
-    footer(d, &[("A", "send"), ("B", "back")])
+    let on_folder = matches!(lib.rows(folder).nth(selected), Some(Row::Folder(_)));
+    footer(d, &[("A", if on_folder { "open" } else { "send" }), ("B", "back")])
 }

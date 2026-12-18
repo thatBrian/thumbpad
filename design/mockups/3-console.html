@@ -1,0 +1,42 @@
+<!doctype html><html><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#17191F;--pan:#20232B;--line:#2E323C;--txt:#E8E6E1;--mute:#8C8F99;--amb:#FFB547}
+*{box-sizing:border-box;margin:0}
+body{width:1180px;height:800px;background:var(--bg);color:var(--txt);font:14px "IBM Plex Sans",sans-serif;display:grid;grid-template-columns:240px 1fr 360px;overflow:hidden}
+nav{border-right:1px solid var(--line);padding:26px 16px}
+nav .b{font-weight:600;font-size:15px;margin-bottom:28px}
+nav .m{padding:10px 12px;border-radius:8px;color:var(--mute);margin-bottom:2px}
+nav .m.on{background:var(--pan);color:var(--txt);box-shadow:inset 3px 0 0 var(--amb)}
+nav .n{color:var(--mute);padding:10px 12px;font-size:13px}
+main{padding:34px 44px}
+main h2{font-size:26px;font-weight:600}
+.meta{color:var(--mute);margin:6px 0 30px;font-size:13px}
+.tl{position:relative;padding-left:34px}
+.tl:before{content:"";position:absolute;left:10px;top:8px;bottom:8px;width:2px;background:var(--line)}
+.st{position:relative;margin-bottom:14px;display:flex;align-items:center;gap:12px}
+.st:before{content:attr(data-n);position:absolute;left:-34px;width:22px;height:22px;border-radius:50%;background:var(--pan);border:2px solid var(--line);font:11px "IBM Plex Mono";display:grid;place-items:center;color:var(--mute)}
+.kc{font:500 14px "IBM Plex Mono";padding:7px 11px;border-radius:7px;background:#2A2E38;border:1px solid #3A3F4B;border-bottom:3px solid #11131A;color:var(--amb)}
+.ty{font:15px "IBM Plex Mono";padding:9px 14px;border-radius:8px;background:var(--pan);border:1px solid var(--line)}
+.gap{color:var(--mute);font-size:12px;margin:-4px 0 10px;display:block}
+.g4{height:40px;display:flex;align-items:center}.g3{height:30px;display:flex;align-items:center}
+.act{display:flex;gap:10px;margin-top:30px}
+.a{padding:10px 16px;border-radius:8px;border:1px solid var(--line);color:var(--txt)}
+.a.r{color:#FF6B6B}.a.p{margin-left:auto;background:var(--amb);border-color:var(--amb);color:#1d1606;font-weight:600}
+aside{background:var(--pan);border-left:1px solid var(--line);padding:34px 30px;display:flex;flex-direction:column;align-items:center;gap:24px}
+.glow{padding:12px;border-radius:18px;background:#0E0F13;box-shadow:0 0 0 1px var(--line),0 20px 60px -10px rgba(255,181,71,.18)}
+.glow img{width:288px;height:288px;image-rendering:pixelated;display:block;border-radius:6px}
+.ctl{display:flex;gap:40px;align-items:center}
+.pad{display:grid;grid-template-columns:repeat(3,30px);gap:3px}.pad i{height:30px;border-radius:6px;background:#2E323C}.pad i:nth-child(odd){visibility:hidden}.pad i.on{background:var(--amb)}
+.fb i{display:inline-grid;place-items:center;width:44px;height:44px;border-radius:50%;background:#2E323C;margin:0 4px;font-style:normal;font-family:"IBM Plex Mono"}
+.stat{font-size:13px;color:var(--mute);text-align:center;line-height:1.7}.stat b{color:#7BD88F;font-weight:500}
+</style></head><body>
+<nav><div class="b">Thumbpad Studio</div><div class="m on">Open Terminal</div><div class="m">Screenshot area</div><div class="m">Spotlight</div><div class="n">+ New macro</div></nav>
+<main><h2>Open Terminal</h2><p class="meta">5 steps · about 0.8 s to run</p>
+<div class="tl"><div class="st" data-n="1"><span class="kc">⌘</span><span class="kc">space</span></div><div class="g4"><span class="gap">wait 400 ms</span></div>
+<div class="st" data-n="2"><span class="ty">Terminal</span></div><div class="g3"><span class="gap">wait 300 ms</span></div>
+<div class="st" data-n="3"><span class="kc">return</span></div></div>
+<div class="act"><span class="a r">● Record</span><span class="a">Paste text</span><span class="a">Add step</span><span class="a p">Push to Thumbpad</span></div></main>
+<aside><div class="glow"><img src="screen.png"></div><div class="ctl"><div class="pad"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i class="on"></i><i></i></div><div class="fb"><i>B</i><i>A</i></div></div>
+<p class="stat"><b>●</b> Connected over USB<br>firmware 2f82ef6 · 3 macros on device</p></aside>
+</body></html>

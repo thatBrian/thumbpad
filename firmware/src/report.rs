@@ -1,5 +1,5 @@
 //! HID gamepad report: 16 buttons + an 8-way hat for the D-pad.
-//! Byte 0-1: buttons (bit 0 = A, 1 = B, 4 = LB, 5 = RB, 9 = Menu/Start),
+//! Byte 0-1: buttons (which is which comes from the stored `Pads`),
 //! byte 2: hat in the low nibble (0 = up, clockwise, 8 = centred).
 use thumbpad_ui::Buttons;
 
@@ -52,12 +52,6 @@ pub fn hat(b: &Buttons) -> u8 {
     }
 }
 
-pub fn encode(b: &Buttons) -> [u8; LEN] {
-    let mut bits: u16 = 0;
-    for (i, on) in [(0, b.a), (1, b.b), (4, b.lb), (5, b.rb), (9, b.menu)] {
-        if on {
-            bits |= 1 << i;
-        }
-    }
-    [bits as u8, (bits >> 8) as u8, hat(b)]
+pub fn encode(buttons: u16, dirs: &Buttons) -> [u8; LEN] {
+    [buttons as u8, (buttons >> 8) as u8, hat(dirs)]
 }

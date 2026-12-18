@@ -1,8 +1,8 @@
-//! Talk to a Thumbpad over its USB serial port (protocol v2).
+//! Talk to a Thumbpad over its USB serial port (protocol v4).
 use std::io::{Read, Write};
 use std::time::{Duration, Instant};
 
-pub use thumbpad_proto::{buttons, kind, Info as InfoRef, PROTO_VERSION, SCREEN_BYTES, SOURCE_BUILTIN, SOURCE_FLASH};
+pub use thumbpad_proto::{buttons, kind, preview, Activity, Info as InfoRef, PROTO_VERSION, SCREEN_BYTES, SOURCE_BUILTIN, SOURCE_FLASH};
 use thumbpad_proto::{encode, rle, Decoder, HEADER_LEN, CRC_LEN};
 
 pub const VID: u16 = 0x1209;
@@ -27,6 +27,7 @@ pub enum Event {
     PushResult { ok: bool, count: u8, msg: String },
     Frame(Screen),
     Error(String),
+    Activity(Activity),
 }
 
 /// Ports that look like a Thumbpad, best first.
@@ -68,6 +69,7 @@ fn decode_event(k: u8, p: &[u8]) -> Option<Event> {
             Event::Frame(px)
         }
         kind::ERROR => Event::Error(String::from_utf8_lossy(p).into_owned()),
+        kind::EVENT => Event::Activity(Activity::decode(p)?),
         _ => return None,
     })
 }
@@ -130,7 +132,7 @@ impl Device {
                 }
             }
         }
-        Err("no answer from the device (is it running a Thumbpad build with protocol v2?)".into())
+        Err("no answer from the device (is it running a Thumbpad build with protocol v4?)".into())
     }
 
     pub fn info(&mut self) -> Result<Info, String> {
@@ -187,6 +189,11 @@ impl Device {
             std::thread::sleep(Duration::from_millis(50));
         }
         self.buttons(0)
+    }
+
+    /// See `preview`; repeat within `PREVIEW_HOLD_MS` to keep it on.
+    pub fn preview(&mut self, mode: u8) -> Result<(), String> {
+        self.send(kind::PREVIEW, &[mode])
     }
 
     pub fn bootloader(&mut self) -> Result<(), String> {

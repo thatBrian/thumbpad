@@ -1,8 +1,8 @@
-//! The USB serial port: protocol v2 (`thumbpad-proto`) for the CLI and
+//! The USB serial port: protocol v4 (`thumbpad-proto`) for the CLI and
 //! Thumbpad Studio. Two halves run side by side: `rx` decodes requests and
 //! queues replies; `tx` sends the replies and, while subscribed, a screen
 //! frame after every redraw.
-use core::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, AtomicU8, Ordering};
 
 use embassy_futures::join::join;
 use embassy_futures::select::{select, Either};
@@ -15,7 +15,7 @@ use embassy_time::{with_timeout, Duration, Instant, Timer};
 use embassy_usb::class::cdc_acm::{CdcAcmClass, Receiver, Sender};
 use embassy_usb::driver::{Driver, EndpointError};
 use thumbpad_format::{parse, MAX_SET};
-use thumbpad_proto::{header, kind, rle, Decoder, Info, PROTO_VERSION, RLE_MAX, SCREEN_BYTES};
+use thumbpad_proto::{header, kind, preview, rle, Activity, Decoder, Info, PROTO_VERSION, RLE_MAX, SCREEN_BYTES};
 
 use crate::store::{self, DevFlash};
 use crate::{Fb, Macros};
@@ -29,6 +29,10 @@ pub static FRAME_DIRTY: Signal<Cs, ()> = Signal::new();
 pub static REMOTE_BTNS: AtomicU16 = AtomicU16::new(0);
 pub static REMOTE_AT: AtomicU32 = AtomicU32::new(0);
 
+/// Studio's preview mode and when it was last refreshed (ms).
+static PREVIEW: AtomicU8 = AtomicU8::new(preview::OFF);
+static PREVIEW_AT: AtomicU32 = AtomicU32::new(0);
+
 /// A write that takes longer than this means nobody is reading the port.
 const WRITE_TIMEOUT: Duration = Duration::from_millis(500);
 
@@ -37,9 +41,10 @@ enum Out {
     Macros,
     PushResult { ok: bool, count: u8, msg: &'static str },
     Error(&'static str),
+    Event(Activity),
 }
 
-static OUT: Channel<Cs, Out, 4> = Channel::new();
+static OUT: Channel<Cs, Out, 16> = Channel::new();
 
 pub struct Ctx {
     pub fb: &'static Mutex<Cs, Fb>,
@@ -57,6 +62,22 @@ pub fn remote_buttons(now_ms: u64) -> u16 {
     } else {
         0
     }
+}
+
+/// The preview mode, or `OFF` once the host stopped refreshing it.
+pub fn preview_mode(now_ms: u64) -> u8 {
+    let at = PREVIEW_AT.load(Ordering::Relaxed);
+    if (now_ms as u32).wrapping_sub(at) as u64 <= thumbpad_proto::PREVIEW_HOLD_MS {
+        PREVIEW.load(Ordering::Relaxed)
+    } else {
+        preview::OFF
+    }
+}
+
+/// Queue an activity report. False if it was dropped because the host is
+/// not keeping up.
+pub fn report(a: Activity) -> bool {
+    OUT.try_send(Out::Event(a)).is_ok()
 }
 
 pub async fn run<'d, D: Driver<'d>>(
@@ -103,6 +124,10 @@ async fn rx_loop<'d, D: Driver<'d>>(mut rx: Receiver<'d, D>, buf: &'static mut [
                     REMOTE_BTNS.store(u16::from_le_bytes([p[0], p[1]]), Ordering::Relaxed);
                     REMOTE_AT.store(Instant::now().as_millis() as u32, Ordering::Relaxed);
                 }
+                kind::PREVIEW => {
+                    PREVIEW.store(p.first().copied().unwrap_or(preview::OFF), Ordering::Relaxed);
+                    PREVIEW_AT.store(Instant::now().as_millis() as u32, Ordering::Relaxed);
+                }
                 kind::BOOTLOADER => bootloader = true,
                 kind::PUSH_MACROS => {
                     let out = match parse(p) {
@@ -134,6 +159,7 @@ async fn rx_loop<'d, D: Driver<'d>>(mut rx: Receiver<'d, D>, buf: &'static mut [
             }
         }
         SCREEN_SUB.store(false, Ordering::Relaxed);
+        PREVIEW.store(preview::OFF, Ordering::Relaxed);
     }
 }
 
@@ -228,6 +254,7 @@ async fn tx_loop<'d, D: Driver<'d>>(
                     Out::PushResult { ok, count, msg } => {
                         send(&mut tx, kind::PUSH_RESULT, &[&[ok as u8, count], msg.as_bytes()]).await
                     }
+                    Out::Event(a) => send(&mut tx, kind::EVENT, &[&a.encode()]).await,
                     Out::Error(msg) => send(&mut tx, kind::ERROR, &[msg.as_bytes()]).await,
                 },
                 Either::Second(()) => {

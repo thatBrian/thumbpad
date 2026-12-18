@@ -1,0 +1,65 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="native.css"><link rel="stylesheet" href="flow.css"><style>.wrap{grid-template-columns:1fr 360px}
+body{background:#F2F2F1}.out{background:#fff}
+.hand2{filter:drop-shadow(0 24px 30px rgba(40,30,90,.25))}
+.hand{position:relative;width:700px;height:520px;margin-top:-40px;overflow:hidden}
+.hand .shell{position:absolute;left:0;top:-90px;filter:drop-shadow(0 24px 30px rgba(40,30,90,.25))}
+.hand .live,.hand .lit,.hand .tag{position:absolute;margin-top:-90px}
+.hand .live{image-rendering:pixelated}
+.hand .lit{background:#0A7AFF;opacity:.9}
+.hand .tag{font-size:10px;font-weight:600;color:#E9E6FF;opacity:.8}
+.hand .on{fill:#0A7AFF}
+.stage{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px;background:linear-gradient(#FBFBFA,#F2F2F1)}
+.mir img{width:384px;height:384px}
+.ctl{display:flex;justify-content:space-between;align-items:center;width:420px;margin-top:22px}
+.bump{display:flex;justify-content:space-between;width:420px;margin-top:20px}.bump i{width:90px;height:28px;border-radius:14px;background:#E2E2E0;display:grid;place-items:center;font-style:normal;font-weight:600;color:#555}
+.pad{display:grid;grid-template-columns:repeat(3,40px);gap:3px}.pad i{height:40px;border-radius:7px;background:#E2E2E0}.pad i:nth-child(odd){visibility:hidden}.pad i.on{background:var(--blue)}
+.fb{display:flex;gap:10px;align-items:center}.fb i{display:grid;place-items:center;width:52px;height:52px;border-radius:50%;background:#E2E2E0;font-style:normal;font-weight:600;font-size:16px}.fb i.on{background:var(--blue);color:#fff}
+.menu{width:64px;height:22px;border-radius:11px;background:#E2E2E0;font-size:11px;display:grid;place-items:center;color:#555;margin-top:14px}
+.keys{margin-top:18px;color:var(--mute);font-size:12px}
+.out{border-left:1px solid var(--line);display:flex;flex-direction:column}
+.oh{padding:16px 18px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}.oh b{font-size:15px}
+.tg{margin-left:auto;display:flex;align-items:center;gap:8px;color:var(--mute);font-size:12px}.sw{width:30px;height:18px;border-radius:9px;background:#D8D8D6;position:relative}.sw:after{content:'';position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:50%;background:#fff}
+.note{padding:10px 18px;background:#F7F7F6;color:var(--mute);font-size:12px;border-bottom:1px solid var(--soft)}
+.ev{padding:9px 18px;border-bottom:1px solid var(--soft);display:flex;gap:10px}
+.ev time{color:#B5B5B3;font-variant-numeric:tabular-nums;width:54px;flex:none}
+.ev .w{color:var(--mute)}.ev.m{background:#F3F8FF}
+.ev .sub{display:block;color:var(--mute);font-size:12px;margin-top:3px}
+.clr{margin-top:auto;padding:12px 18px;border-top:1px solid var(--line);color:var(--blue)}</style></head><body>
+<div class="dots"><i></i><i></i><i></i></div>
+<div class="tb"><h1>Thumbpad Studio</h1><span class="devs "><i></i>Thumbpad · 2f82ef6</span>
+<div class="tabs "><span class="">Macros</span><span class="">Gamepad</span><span class="on">Preview</span></div>
+<div class="right"><span class="chg">Up to date</span><span class="push off">Push changes</span></div></div>
+<div class="wrap"><section class="stage">
+<div class="hand2"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="700" height="700" style="margin:-150px 0 -150px">
+  <style>
+    .btn { fill: #C0BAD4; } .btn-fixed { fill: #C0BAD4; }
+    .btn.on { fill: #0A7AFF; } .shoulder.on { fill: #0A7AFF; }
+  </style>
+  <path id="grip" fill="#CCCCCC" d="M14,161C10,200 4,250 2,290C1,315 2,335 6,346C9,358 18,366.5 36,372L70,360L40,200L20,161Z M498,161C502,200 508,250 510,290C511,315 510,335 506,346C503,358 494,366.5 476,372L442,360L472,200L492,161Z"/>
+  <path id="btn-l" class="shoulder" fill="#CCCCCC" d="M120,102C100,106 72,110 52,115C33,120 22,131 17,146C16,149.5 17.5,151 20,151L44,151L132,112Z"/>
+  <path id="btn-r" class="shoulder on" fill="#CCCCCC" d="M392,102C412,106 440,110 460,115C479,120 490,131 495,146C496,149.5 494.5,151 492,151L468,151L380,112Z"/>
+  <path id="shell" fill="#6A5DA2" d="M256,93C218,93 180,93 142,93C127,93 119,98 110,108C101,118 93,123 78,126.5C66,129.333 54,132.167 42,135C29,138 23,144 21,157C17,190 10,242 8,282C6.5,310 6,330 8,342C10.5,356 20,365.5 36,372C60,381.5 80,386 100,394C122,403 142,410 176,414.5C202,418 230,419 256,419C282,419 310,418 336,414.5C370,410 390,403 412,394C432,386 452,381.5 476,372C492,365.5 501.5,356 504,342C506,330 505.5,310 504,282C502,242 495,190 491,157C489,144 483,138 470,135C458,132.167 446,129.333 434,126.5C419,123 411,118 402,108C393,98 385,93 370,93C332,93 294,93 256,93Z"/>
+  <path id="shell-face" fill="#544587" d="M256,107C218,107 180,107 142,107C130,107 123,111 115,120C105,131 96,135 80,138.5C69.3333,141 58.6667,143.5 48,146C37,148.5 32,153 30,164C26,195 19,244 17,283C15.5,310 15,328 17,339C19,351 27,359.5 42,365.5C63,374 83,379 102,387C123,396 143,404 177,409.5C202,413.5 230,415 256,415C282,415 310,413.5 335,409.5C369,404 389,396 410,387C429,379 449,374 470,365.5C485,359.5 493,351 495,339C497,328 496.5,310 495,283C493,244 486,195 482,164C480,153 475,148.5 464,146C453.333,143.5 442.667,141 432,138.5C416,135 407,131 397,120C389,111 382,107 370,107C332,107 294,107 256,107Z"/>
+  <path id="bezel" fill="#1A1A1A" d="M256,137C220,137 180,139 156,142C138,144 131,150 129,165C125,200 121,270 121,330C121,352 125,362 136,370C149,379.5 208,390 256,390C304,390 363,379.5 376,370C387,362 391,352 391,330C391,270 387,200 383,165C381,150 374,144 356,142C332,139 292,137 256,137Z"/>
+  <rect id="screen-frame" x="140" y="163" width="231" height="164" fill="#000000"/>
+  <rect id="screen" x="144" y="167" width="223" height="156" fill="#0F1016"/>
+  <image href="screen.png" x="177.5" y="167" width="156" height="156" style="image-rendering:pixelated"/>
+  <g id="dpad"><rect id="btn-up" class="btn" x="59.7" y="198.0" width="21.7" height="25.7" rx="3"/><rect id="btn-down" class="btn on" x="59.7" y="237.4" width="21.7" height="25.7" rx="3"/><rect id="btn-left" class="btn" x="38.0" y="219.7" width="25.7" height="21.7" rx="3"/><rect id="btn-right" class="btn" x="77.4" y="219.7" width="25.7" height="21.7" rx="3"/><rect class="btn-fixed" x="59.7" y="219.7" width="21.7" height="21.7"/><circle fill="#9793AA" cx="70.55" cy="230.55" r="7.8"/></g>
+  <circle id="btn-b" class="btn" cx="410.5" cy="226.5" r="18"/>
+  <circle id="btn-a" class="btn on" cx="461.5" cy="210" r="18"/>
+  <g id="btn-menu-group"><line x1="45.5" y1="309.2" x2="89" y2="320.8" stroke="#342B60" stroke-width="18.6" stroke-linecap="round"/><circle id="btn-menu" class="btn" cx="89" cy="321" r="6.5"/></g>
+  <g id="speaker"><line x1="460.7" y1="291.3" x2="404.1" y2="306.8" stroke="#342B60" stroke-width="4.6" stroke-linecap="round"/><line x1="460.7" y1="300.7" x2="404.1" y2="316.2" stroke="#342B60" stroke-width="4.6" stroke-linecap="round"/><line x1="460.7" y1="310.0" x2="404.1" y2="325.5" stroke="#342B60" stroke-width="4.6" stroke-linecap="round"/><line x1="460.7" y1="319.4" x2="404.1" y2="334.9" stroke="#342B60" stroke-width="4.6" stroke-linecap="round"/><line x1="460.7" y1="328.7" x2="404.1" y2="344.2" stroke="#342B60" stroke-width="4.6" stroke-linecap="round"/></g>
+</svg>
+</div>>
+<p class="keys"><span class="kc">←↑↓→</span> D-pad &nbsp; <span class="kc">Z</span> A &nbsp; <span class="kc">X</span> B &nbsp; <span class="kc">Q</span><span class="kc">W</span> L R &nbsp; <span class="kc">Return</span> Menu &nbsp;·&nbsp; or click the buttons</p>
+</section>
+<aside class="out"><div class="oh"><b>Output</b><span class="tg">Send to computer<span class="sw"></span></span></div>
+<div class="note">Test mode: nothing is typed on this Mac. You see what the Thumbpad would send.</div>
+<div class="ev m"><time>12:04:31</time><span>Ran <b>Open Terminal</b><span class="sub">⌘ Space · wait 400 ms · type “Terminal” · wait 300 ms · Return</span></span></div>
+<div class="ev"><time>12:04:29</time><span class="w">Selected</span> Open Terminal</div>
+<div class="ev"><time>12:04:28</time><span class="w">Pressed</span> <span class="kc">↓</span></div>
+<div class="ev"><time>12:04:26</time><span class="w">Opened</span> Dev folder</div>
+<div class="ev"><time>12:04:20</time><span class="w">Gamepad</span> A · Button 1</div>
+<div class="ev"><time>12:04:19</time><span class="w">Gamepad</span> L · sent <span class="kc">⌘</span><span class="kc">Z</span></div>
+<div class="ev"><time>12:04:18</time><span class="w">Gamepad</span> D-pad ↓</div>
+<div class="clr">Clear</div></aside></div></body></html>

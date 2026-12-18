@@ -1,152 +1,190 @@
-//! Thumbpad Studio: see the Thumbpad's screen live, drive it remotely, and
-//! edit, record and push its macros.
+//! Thumbpad Studio: edit the macros and buttons of a Thumbpad, push them to
+//! it, and try them in a live preview.
 mod device;
+mod dialogs;
+mod gamepad;
 mod keymap;
+mod macros;
+mod model;
+mod preview;
+#[cfg(test)]
+mod tests;
 mod theme;
+mod thumby;
 mod widgets;
 
-use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use device::{Cmd, Ev};
-use egui::{Color32, CornerRadius, Key, RichText, TextureHandle, TextureOptions};
+use dialogs::{Shortcut, Stage, Update};
+use egui::{pos2, vec2, Align, Color32, Layout, Margin, TextureHandle, TextureOptions, Ui};
+use macros::View;
+use model::{Doc, Draft};
 use theme::*;
-use thumbpad_format::shortcut::parse_step;
-use thumbpad_format::{MAX_MACROS, MAX_NAME, MAX_STEPS};
-use thumbpad_link::{buttons as btn, to_rgb8, Info, SOURCE_FLASH};
-use std::time::Duration;
-use thumbpad_macrofile::{builtins, from_set, from_toml, to_set, to_toml, OwnedMacro};
+use thumbpad_link::{preview as mode, Activity, to_rgb8, Info, PROTO_VERSION, SOURCE_FLASH};
+use thumbpad_macrofile::{builtins, from_set, to_set, Config};
+use widgets::*;
 
-const MIRROR_SCALE: f32 = 3.0;
-const TOAST_FOR: Duration = Duration::from_millis(2500);
-/// Longest text a single `type` step carries (the format allows 255).
-const TYPE_CHUNK: usize = 200;
-/// Gaps shorter than this between recorded keys are not saved as waits.
-const MIN_WAIT_MS: u128 = 150;
+pub const BAR_HEIGHT: f32 = 52.0;
+/// Room for the window buttons, which sit inside our bar on macOS.
+const LEFT: f32 = if cfg!(target_os = "macos") { 88.0 } else { 18.0 };
+/// Opening the port takes milliseconds; `info` gives up after 2 s.
+const STUCK_AFTER: Duration = Duration::from_secs(4);
+const UNDO_FOR: Duration = Duration::from_secs(8);
 
 fn main() -> eframe::Result {
-    let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title("Thumbpad Studio")
-            .with_inner_size([1180.0, 860.0])
-            .with_min_inner_size([980.0, 800.0]),
-        ..Default::default()
-    };
-    eframe::run_native("Thumbpad Studio", options, Box::new(|cc| Ok(Box::new(Studio::new(cc)))))
+    let viewport = egui::ViewportBuilder::default()
+        .with_title("Thumbpad Studio")
+        .with_inner_size([1180.0, 800.0])
+        .with_min_inner_size([1040.0, 640.0])
+        // macOS: our bar replaces the title bar. Ignored elsewhere.
+        .with_fullsize_content_view(true)
+        .with_titlebar_shown(false)
+        .with_title_shown(false);
+    let options = eframe::NativeOptions { viewport, ..Default::default() };
+    eframe::run_native(
+        "Thumbpad Studio",
+        options,
+        Box::new(|cc| {
+            let (tx, rx) = device::spawn(cc.egui_ctx.clone());
+            Ok(Box::new(Studio::new(tx, rx)))
+        }),
+    )
 }
 
-/// A macro as the editor holds it: steps stay text until pushed, so a
-/// half-typed step is never lost; each is validated as you type.
-#[derive(Clone)]
-struct EditMacro {
-    name: String,
-    steps: Vec<String>,
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Tab {
+    Macros,
+    Gamepad,
+    Preview,
 }
 
-impl EditMacro {
-    fn from_owned(m: &OwnedMacro) -> Self {
-        EditMacro {
-            name: m.name.clone(),
-            steps: m.steps.iter().map(thumbpad_format::shortcut::format_step).collect(),
-        }
-    }
+/// What the shortcut dialog sets.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Target {
+    Step(u64, usize),
+    Pad(usize),
 }
 
-struct Studio {
+enum Link {
+    Searching,
+    /// Plugged in, but the port will not open.
+    Busy,
+    /// Connected; waiting for its settings.
+    Loading(Info),
+    Ready(Info),
+    /// Speaks an older protocol.
+    Old(Info),
+}
+
+/// One step of undo, offered after something is deleted.
+struct Undo {
+    label: String,
+    before: Draft,
+    after: Option<Draft>,
+    at: Instant,
+}
+
+pub struct Studio {
     tx: Sender<Cmd>,
     rx: Receiver<Ev>,
-    conn: Option<(String, Info)>,
-    screen: Option<TextureHandle>,
-    status: String,
+    themed: bool,
+    link: Link,
+    /// When the device thread last started opening the port.
+    opening: Option<Instant>,
+    tab: Tab,
+    doc: Doc,
 
-    keyboard_control: bool,
-    sent_mask: u16,
-
-    macros: Vec<EditMacro>,
-    selected: usize,
-    path: Option<PathBuf>,
-    dirty: bool,
-    pulled_once: bool,
-
+    view: View,
+    search: String,
+    selected: Option<u64>,
+    renaming: Option<(u64, String, bool)>,
+    focus_name: bool,
+    focus_step: Option<usize>,
     recording: bool,
-    record_waits: bool,
-    last_key: Option<Instant>,
+    undo: Option<Undo>,
 
-    paste_open: bool,
-    paste_text: String,
-    confirm_bootloader: bool,
-    toast: Option<(String, String, Instant)>,
+    thumby: thumby::Thumby,
+    screen: Option<TextureHandle>,
+    output: Vec<preview::Line>,
+    live: bool,
+    sent_mask: u16,
+    /// Buttons held on the Thumbpad itself, while Preview is watching it.
+    device_mask: u16,
+    latched: Option<(u16, Instant)>,
+    sent_mode: u8,
+
+    shortcut: Option<Shortcut>,
+    paste: Option<String>,
+    update: Option<Update>,
+    conflict: Option<Config>,
+    confirm_discard: bool,
+    confirm_close: bool,
+    may_close: bool,
+    error: Option<String>,
 }
 
 impl Studio {
-    fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        theme::apply(&cc.egui_ctx);
-        let (tx, rx) = device::spawn(cc.egui_ctx.clone());
+    fn new(tx: Sender<Cmd>, rx: Receiver<Ev>) -> Self {
         Studio {
             tx,
             rx,
-            conn: None,
-            screen: None,
-            status: "Looking for a Thumbpad…".into(),
-            keyboard_control: true,
-            sent_mask: 0,
-            macros: Vec::new(),
-            selected: 0,
-            path: None,
-            dirty: false,
-            pulled_once: false,
+            themed: false,
+            link: Link::Searching,
+            opening: None,
+            tab: Tab::Preview,
+            doc: Doc::new(&Config::default()),
+            view: View::All,
+            search: String::new(),
+            selected: None,
+            renaming: None,
+            focus_name: false,
+            focus_step: None,
             recording: false,
-            record_waits: false,
-            last_key: None,
-            paste_open: false,
-            paste_text: String::new(),
-            confirm_bootloader: false,
-            toast: None,
+            undo: None,
+            thumby: Default::default(),
+            screen: None,
+            output: Vec::new(),
+            live: false,
+            sent_mask: 0,
+            device_mask: 0,
+            latched: None,
+            sent_mode: mode::OFF,
+            shortcut: None,
+            paste: None,
+            update: None,
+            conflict: None,
+            confirm_discard: false,
+            confirm_close: false,
+            may_close: false,
+            error: None,
         }
-    }
-
-    fn set_macros(&mut self, macros: &[OwnedMacro]) {
-        self.macros = macros.iter().map(EditMacro::from_owned).collect();
-        self.selected = 0;
-        self.dirty = false;
-    }
-
-    /// Parse every step; the first problem, if any, as a message.
-    fn compiled(&self) -> Result<Vec<OwnedMacro>, String> {
-        if self.macros.len() > MAX_MACROS {
-            return Err(format!("too many macros ({} > {MAX_MACROS})", self.macros.len()));
-        }
-        let mut out = Vec::new();
-        for m in &self.macros {
-            if m.name.trim().is_empty() {
-                return Err("a macro has no name".into());
-            }
-            let steps = m
-                .steps
-                .iter()
-                .map(|s| parse_step(s).map_err(|e| format!("\"{}\": {e}", m.name)))
-                .collect::<Result<Vec<_>, _>>()?;
-            out.push(OwnedMacro { name: m.name.clone(), steps });
-        }
-        to_set(&out)?;
-        Ok(out)
     }
 
     fn handle_events(&mut self, ctx: &egui::Context) {
         while let Ok(ev) = self.rx.try_recv() {
+            self.opening = matches!(ev, Ev::Opening).then(Instant::now);
             match ev {
-                Ev::Connected { port, info } => {
-                    let src = if info.source == SOURCE_FLASH { "flash" } else { "built-in" };
-                    self.status = format!("Connected: Thumbpad {} · {} macros ({src})", info.version, info.macros);
-                    self.conn = Some((port, info));
-                    if !self.pulled_once && self.path.is_none() && !self.dirty {
-                        let _ = self.tx.send(Cmd::Pull);
-                    }
+                Ev::Opening => {}
+                Ev::Connected(info) if info.proto != PROTO_VERSION => self.link = Link::Old(info),
+                Ev::Connected(info) => {
+                    self.link = Link::Loading(info);
+                    self.error = None;
+                    let _ = self.tx.send(Cmd::Pull);
                 }
+                Ev::Busy => self.link = Link::Busy,
                 Ev::Disconnected => {
-                    self.conn = None;
-                    self.status = "Disconnected: looking for a Thumbpad…".into();
+                    self.link = Link::Searching;
+                    self.screen = None;
+                    self.recording = false;
+                    self.sent_mask = 0;
+                    self.device_mask = 0;
+                    if let Some(u) = &mut self.update {
+                        if u.stage == Stage::Restarting {
+                            u.stage = Stage::Reconnecting;
+                        }
+                    }
                 }
                 Ev::Frame(px) => {
                     let image = egui::ColorImage::from_rgb([128, 128], &to_rgb8(&px));
@@ -156,556 +194,322 @@ impl Studio {
                     }
                 }
                 Ev::Pulled(source, bytes) => {
-                    self.pulled_once = true;
-                    let macros = if source == SOURCE_FLASH { from_set(&bytes) } else { Ok(builtins()) };
-                    match macros {
-                        Ok(m) => {
-                            self.set_macros(&m);
-                            self.path = None;
-                            self.status = format!("Pulled {} macros from the device", m.len());
-                        }
-                        Err(e) => self.status = format!("Pull failed: {e}"),
+                    let got = if source == SOURCE_FLASH { from_set(&bytes) } else { Ok(builtins()) };
+                    match got {
+                        Ok(c) => self.device_has(c),
+                        Err(e) => self.error = Some(format!("Could not read the Thumbpad: {e}")),
                     }
                 }
-                Ev::Pushed(Ok(n)) => {
-                    self.dirty = false;
-                    self.status = format!("Pushed {n} macros; the Thumbpad is restarting");
-                    self.toast = Some(("Sent".into(), format!("{n} macros pushed"), Instant::now()));
+                Ev::Pushed(r) => {
+                    if let Some(u) = &mut self.update {
+                        u.since = Instant::now();
+                        u.stage = match r {
+                            Ok(_) => Stage::Restarting,
+                            Err(e) => Stage::Failed(e),
+                        };
+                    }
                 }
-                Ev::Pushed(Err(e)) => self.status = format!("Push failed: {e}"),
-                Ev::Note(n) => self.status = n,
+                Ev::Activity(Activity::Held(m)) => self.device_mask = m,
+                // On the Gamepad tab presses only light things up.
+                Ev::Activity(_) if self.tab == Tab::Gamepad => {}
+                Ev::Activity(a) => self.log_activity(a),
+                Ev::Note(n) => self.error = Some(n),
             }
         }
     }
 
-    fn open(&mut self) {
-        let Some(path) = rfd::FileDialog::new().add_filter("Thumbpad macros", &["toml"]).pick_file() else {
-            return;
-        };
-        match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|t| from_toml(&t)) {
-            Ok(m) => {
-                self.set_macros(&m);
-                self.status = format!("Opened {}", path.display());
-                self.path = Some(path);
+    /// The Thumbpad told us what it holds.
+    fn device_has(&mut self, c: Config) {
+        if let Link::Loading(i) = &self.link {
+            self.link = Link::Ready(i.clone());
+        }
+        if let Some(u) = &mut self.update {
+            if !matches!(u.stage, Stage::Failed(_)) {
+                u.since = Instant::now();
+                u.stage = if u.sent == c {
+                    Stage::Done
+                } else {
+                    Stage::Failed("The Thumbpad came back with different settings than were sent.".into())
+                };
             }
-            Err(e) => self.status = format!("Could not open {}: {e}", path.display()),
+        }
+        if self.doc.device_has(&c) {
+            self.fix_selection();
+        } else {
+            self.conflict = Some(c);
         }
     }
 
-    fn save(&mut self, ask: bool) {
-        let compiled = match self.compiled() {
-            Ok(c) => c,
-            Err(e) => {
-                self.status = format!("Fix before saving: {e}");
-                return;
+    fn load(&mut self, c: &Config) {
+        self.doc.load(c);
+        self.fix_selection();
+    }
+
+    /// Edit the draft to be `c`, as if by hand.
+    #[cfg(test)]
+    fn load_for_test(&mut self, c: &Config) {
+        let mut id = 1_000_000;
+        self.doc.draft = Draft::from_config(c, &mut id);
+        self.fix_selection();
+    }
+
+    /// Point the view and selection at things that still exist.
+    fn fix_selection(&mut self) {
+        if let View::Folder(f) = self.view {
+            if self.doc.draft.folder(f).is_none() {
+                self.view = View::All;
             }
-        };
-        let path = match (&self.path, ask) {
-            (Some(p), false) => p.clone(),
-            _ => match rfd::FileDialog::new()
-                .add_filter("Thumbpad macros", &["toml"])
-                .set_file_name("macros.toml")
-                .save_file()
-            {
-                Some(p) => p,
-                None => return,
-            },
-        };
-        match std::fs::write(&path, to_toml(&compiled)) {
-            Ok(()) => {
-                self.dirty = false;
-                self.status = format!("Saved {}", path.display());
-                self.path = Some(path);
-            }
-            Err(e) => self.status = format!("Could not save: {e}"),
         }
+        if self.selected.is_none_or(|id| self.doc.draft.get(id).is_none()) {
+            let first = self.doc.draft.macros.first().map(|m| m.id);
+            self.select(first);
+        }
+    }
+
+    /// Call before deleting something: offers to bring it back.
+    fn remember(&mut self, label: String) {
+        self.undo = Some(Undo { label, before: self.doc.draft.clone(), after: None, at: Instant::now() });
+    }
+
+    pub fn open_shortcut(&mut self, target: Target, mods: u8, key: u8) {
+        self.recording = false;
+        self.shortcut = Some(Shortcut { target, mods, key });
     }
 
     fn push(&mut self) {
-        match self.compiled().and_then(|c| to_set(&c)) {
+        let c = self.doc.draft.to_config();
+        match to_set(&c) {
             Ok(bytes) => {
-                self.status = "Pushing…".into();
+                self.recording = false;
+                self.update = Some(Update { stage: Stage::Sending, since: Instant::now(), sent: c });
                 let _ = self.tx.send(Cmd::Push(bytes));
             }
-            Err(e) => self.status = format!("Fix before pushing: {e}"),
+            Err(e) => self.error = Some(e),
         }
     }
 
-    // ------------------------------------------------------------ panels
+    // ------------------------------------------------------------ frame
 
-    fn header(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            ui.add_space(4.0);
-            ui.label(px_bold("Thumbpad", 22.0).color(TEXT));
-            ui.label(px("Studio", 22.0).color(ACCENT));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.add_space(4.0);
-                match &self.conn {
-                    Some((port, info)) => {
-                        widgets::badge(ui, "USB", ACCENT);
-                        ui.label(mono(info.version.clone(), 13.0).color(TEXT_DIM))
-                            .on_hover_text(port.as_str());
-                    }
-                    None => widgets::badge(ui, "No USB", ACCENT_2),
-                }
-            });
-        });
-    }
-
-    fn device_panel(&mut self, ui: &mut egui::Ui) {
-        ui.add_space(10.0);
-        widgets::section(ui, "Device", |ui| {
-            if widgets::secondary(ui, self.conn.is_some(), "Update firmware").clicked() {
-                self.confirm_bootloader = true;
+    fn bar(&mut self, ui: &mut Ui) {
+        let bar = ui.max_rect();
+        let drag = ui.interact(bar, ui.scope_id().with("drag"), egui::Sense::click_and_drag());
+        if cfg!(target_os = "macos") {
+            if drag.drag_started() {
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
             }
-        });
-        let waiting = if self.conn.is_some() { "waiting for screen" } else { "no device" };
-        let mirror = widgets::mirror(ui, self.screen.as_ref(), MIRROR_SCALE, waiting);
-        if mirror.clicked() {
-            self.keyboard_control = true;
-        }
-
-        // Keyboard control, unless typing into a field or recording.
-        let ctx = ui.ctx().clone();
-        let mut keys = 0u16;
-        if self.keyboard_control && !self.recording && !ctx.egui_wants_keyboard_input() {
-            ctx.input(|i| {
-                for (key, bit) in [
-                    (Key::ArrowUp, btn::UP),
-                    (Key::ArrowDown, btn::DOWN),
-                    (Key::ArrowLeft, btn::LEFT),
-                    (Key::ArrowRight, btn::RIGHT),
-                    (Key::Z, btn::A),
-                    (Key::X, btn::B),
-                    (Key::Q, btn::LB),
-                    (Key::W, btn::RB),
-                    (Key::Enter, btn::MENU),
-                ] {
-                    if i.key_down(key) {
-                        keys |= bit;
-                    }
-                }
-            });
-        }
-        ui.add_space(14.0);
-        let pointer = widgets::controller(ui, self.sent_mask);
-        ui.label(
-            RichText::new("Remote presses move through menus. Firing a macro takes a real press of A on the Thumby.")
-                .small()
-                .color(TEXT_DIM),
-        );
-        let held = pointer | keys;
-        if held != self.sent_mask {
-            self.sent_mask = held;
-            let _ = self.tx.send(Cmd::Buttons(held));
-        }
-        if held != 0 {
-            ctx.request_repaint(); // keep sampling while held
-        }
-    }
-
-    fn macro_list(&mut self, ui: &mut egui::Ui) {
-        ui.add_space(10.0);
-        let count = format!("Macros {}/{MAX_MACROS}", self.macros.len());
-        widgets::section(ui, &count, |_| {});
-        ui.horizontal(|ui| {
-            let connected = self.conn.is_some();
-            let valid = self.compiled().is_ok() && !self.macros.is_empty();
-            if widgets::primary(ui, connected && valid, "Push").on_hover_text("Send these macros to the Thumbpad").clicked() {
-                self.push();
+            if drag.double_clicked() {
+                let max = ui.input(|i| i.viewport().maximized.unwrap_or(false));
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::Maximized(!max));
             }
-            if widgets::secondary(ui, connected, "Pull").on_hover_text("Load the Thumbpad's macros").clicked() {
-                let _ = self.tx.send(Cmd::Pull);
-            }
-            ui.menu_button(px("File", 14.0), |ui| {
-                if ui.button("Open…").clicked() {
-                    ui.close();
-                    self.open();
-                }
-                if ui.button("Save").clicked() {
-                    ui.close();
-                    self.save(false);
-                }
-                if ui.button("Save as…").clicked() {
-                    ui.close();
-                    self.save(true);
-                }
-            });
-        });
-        ui.add_space(8.0);
-
-        egui::ScrollArea::vertical().id_salt("macro-list").auto_shrink([false, false]).max_height(ui.available_height() - 44.0).show(ui, |ui| {
-            let mut action: Option<(usize, i32)> = None; // (index, -1 up / +1 down / 0 delete)
-            for i in 0..self.macros.len() {
-                let m = &self.macros[i];
-                let ok = m.steps.iter().all(|s| parse_step(s).is_ok()) && !m.name.trim().is_empty();
-                let selected = self.selected == i;
-                let row = egui::Frame::new()
-                    .fill(if selected { ACCENT } else { Color32::TRANSPARENT })
-                    .corner_radius(CornerRadius::same(RADIUS))
-                    .inner_margin(egui::Margin::symmetric(8, 4))
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.horizontal(|ui| {
-                            let color = if selected { ON_ACCENT } else if ok { TEXT } else { ACCENT_2 };
-                            let name = if ok { m.name.clone() } else { format!("⚠ {}", m.name) };
-                            ui.label(mono(name, 15.0).color(color));
-                            if selected {
-                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                    let icon = |t: &str| RichText::new(t).color(ON_ACCENT);
-                                    if ui.add(egui::Button::new(icon("🗑")).frame(false)).on_hover_text("Delete").clicked() {
-                                        action = Some((i, 0));
-                                    }
-                                    if ui.add(egui::Button::new(icon("⏷")).frame(false)).on_hover_text("Move down").clicked() {
-                                        action = Some((i, 1));
-                                    }
-                                    if ui.add(egui::Button::new(icon("⏶")).frame(false)).on_hover_text("Move up").clicked() {
-                                        action = Some((i, -1));
-                                    }
-                                });
-                            }
-                        });
-                    })
-                    .response;
-                let click = ui.interact(row.rect, ui.scope_id().with(("row", i)), egui::Sense::click());
-                if click.hovered() && !selected {
-                    ui.painter().rect_filled(row.rect, CornerRadius::same(RADIUS), SURFACE.gamma_multiply(0.6));
-                }
-                if click.clicked() {
-                    self.selected = i;
-                }
-            }
-            if let Some((i, a)) = action {
-                match a {
-                    0 => {
-                        self.macros.remove(i);
-                        self.selected = self.selected.min(self.macros.len().saturating_sub(1));
-                    }
-                    -1 if i > 0 => {
-                        self.macros.swap(i, i - 1);
-                        self.selected = i - 1;
-                    }
-                    1 if i + 1 < self.macros.len() => {
-                        self.macros.swap(i, i + 1);
-                        self.selected = i + 1;
-                    }
-                    _ => {}
-                }
-                self.dirty = true;
-            }
-        });
-        ui.add_space(6.0);
-        if widgets::secondary(ui, self.macros.len() < MAX_MACROS, "+ New macro").clicked() {
-            self.macros.push(EditMacro { name: format!("Macro {}", self.macros.len() + 1), steps: vec![] });
-            self.selected = self.macros.len() - 1;
-            self.dirty = true;
         }
-    }
-
-    fn macro_editor(&mut self, ui: &mut egui::Ui) {
-        ui.add_space(10.0);
-        widgets::section(ui, "Editor", |_| {});
-        let Some(m) = self.macros.get_mut(self.selected) else {
-            ui.add_space(40.0);
-            ui.vertical_centered(|ui| {
-                ui.label(px("No macro selected", 16.0).color(TEXT_DIM));
-                ui.label(RichText::new("Pull from the device, open a file, or add a new macro.").color(TEXT_DIM));
-            });
-            return;
-        };
-        let mut changed = false;
-        ui.horizontal(|ui| {
-            changed |= ui
-                .add(
-                    egui::TextEdit::singleline(&mut m.name)
-                        .char_limit(MAX_NAME)
-                        .font(egui::FontId::monospace(18.0))
-                        .desired_width((ui.available_width() - 60.0).max(160.0))
-                        .margin(egui::Margin::symmetric(8, 6)),
-                )
-                .changed();
-            ui.label(mono(format!("{}/{MAX_NAME}", m.name.len()), 13.0).color(TEXT_DIM));
-        });
-        ui.add_space(8.0);
-
-        ui.horizontal_wrapped(|ui| {
-            let rec = if self.recording {
-                egui::Button::new(px_bold("● Stop", 14.0).color(ON_ACCENT)).fill(ACCENT_2)
-            } else {
-                egui::Button::new(px("● Record", 14.0).color(ACCENT_2))
+        let ready = matches!(self.link, Link::Ready(_)) || self.update.is_some();
+        ui.horizontal_centered(|ui| {
+            ui.add_space(LEFT);
+            ui.label(bold("Thumbpad Studio"));
+            let (color, label) = match &self.link {
+                Link::Ready(i) | Link::Loading(i) | Link::Old(i) => (GREEN, format!("Thumbpad · {}", i.version)),
+                _ => (Color32::from_gray(0xC7), "No device".into()),
             };
-            if ui.add(rec).clicked() {
-                self.recording = !self.recording;
-                self.last_key = None;
-                ui.ctx().memory_mut(|mem| mem.stop_text_input());
-            }
-            if widgets::secondary(ui, true, "Paste text").clicked() {
-                self.paste_open = true;
-            }
-            if widgets::secondary(ui, m.steps.len() < MAX_STEPS, "+ Step").clicked() {
-                m.steps.push(String::new());
-                changed = true;
-            }
-            ui.checkbox(&mut self.record_waits, RichText::new("record pauses").color(TEXT_DIM));
-        });
-        if self.recording {
-            ui.add_space(4.0);
-            egui::Frame::new()
-                .fill(ACCENT_2.gamma_multiply(0.15))
-                .corner_radius(CornerRadius::same(RADIUS))
-                .inner_margin(egui::Margin::symmetric(10, 6))
-                .show(ui, |ui| {
-                    ui.label(
-                        RichText::new("Recording: press keys and chords. Shortcuts macOS keeps for itself (⌘Space, ⌘Tab, ⌘Q) never reach the app; type those as steps.")
-                            .color(ACCENT_2),
-                    );
-                });
-        }
-        ui.add_space(8.0);
-
-        egui::ScrollArea::vertical().id_salt("steps").auto_shrink([false, false]).show(ui, |ui| {
-            let mut remove = None;
-            let mut swap = None;
-            let n = m.steps.len();
-            for (i, step) in m.steps.iter_mut().enumerate() {
-                ui.horizontal(|ui| {
-                    ui.label(mono(format!("{:>2}", i + 1), 14.0).color(TEXT_DIM));
-                    let err = parse_step(step).err();
-                    let resp = ui.add(
-                        egui::TextEdit::singleline(step)
-                            .font(egui::FontId::monospace(15.0))
-                            .margin(egui::Margin::symmetric(8, 5))
-                            .desired_width((ui.available_width() - 110.0).max(160.0))
-                            .hint_text("cmd+shift+4 · wait 400 · type Hello"),
-                    );
-                    changed |= resp.changed();
-                    match err {
-                        Some(e) if !step.is_empty() => {
-                            ui.label(RichText::new("⚠").color(ACCENT_2).size(16.0)).on_hover_text(e);
-                        }
-                        _ => {
-                            ui.label(RichText::new("✓").color(ACCENT).size(16.0));
-                        }
+            dot(ui, color, 8.0);
+            ui.label(text(label).color(MUTE));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.add_space(16.0);
+                if !ready {
+                    return;
+                }
+                let summary = self.doc.summary();
+                let problem = summary.as_ref().and_then(|_| self.doc.draft.problem());
+                let can = summary.is_some() && problem.is_none() && self.update.is_none() && matches!(self.link, Link::Ready(_));
+                let b = primary(ui, can, "Push changes");
+                if b.clicked() {
+                    self.push();
+                }
+                if self.update.is_some() {
+                    ui.label(text("Updating…").color(MUTE));
+                    return;
+                }
+                let Some(summary) = summary else {
+                    ui.label(text("Up to date").color(MUTE));
+                    return;
+                };
+                if link(ui, "Discard").clicked() {
+                    self.confirm_discard = true;
+                }
+                match problem {
+                    Some(p) => {
+                        ui.add(egui::Label::new(text("Needs fixing").color(RED))).on_hover_text(p);
+                        dot(ui, RED, 8.0);
                     }
-                    let icon = |t: &str| RichText::new(t).color(TEXT_DIM);
-                    if ui.add(egui::Button::new(icon("⏶")).frame(false)).clicked() && i > 0 {
-                        swap = Some((i, i - 1));
-                    }
-                    if ui.add(egui::Button::new(icon("⏷")).frame(false)).clicked() && i + 1 < n {
-                        swap = Some((i, i + 1));
-                    }
-                    if ui.add(egui::Button::new(icon("🗑")).frame(false)).clicked() {
-                        remove = Some(i);
-                    }
-                });
-            }
-            if let Some((a, b)) = swap {
-                m.steps.swap(a, b);
-                changed = true;
-            }
-            if let Some(i) = remove {
-                m.steps.remove(i);
-                changed = true;
-            }
-            if m.steps.is_empty() {
-                ui.add_space(12.0);
-                ui.label(RichText::new("No steps yet: record keys, paste text, or add a step.").color(TEXT_DIM));
-            }
-        });
-        if changed {
-            self.dirty = true;
-        }
-    }
-
-    fn footer(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            ui.add_space(4.0);
-            let label = if self.keyboard_control { "Keys on" } else { "Keys off" };
-            let chip = egui::Button::new(px_bold(label, 12.0).color(if self.keyboard_control { ON_ACCENT } else { TEXT_DIM }))
-                .fill(if self.keyboard_control { ACCENT } else { SURFACE });
-            if ui.add(chip).on_hover_text("Drive the Thumbpad with the keyboard (when no text field is focused)").clicked() {
-                self.keyboard_control = !self.keyboard_control;
-            }
-            ui.add_space(6.0);
-            if self.keyboard_control {
-                widgets::hint(ui, "←↑↓→", "pad");
-                widgets::hint(ui, "Z", "A");
-                widgets::hint(ui, "X", "B");
-                widgets::hint(ui, "Q W", "L R");
-                widgets::hint(ui, "⏎", "menu");
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.add_space(4.0);
-                match self.compiled() {
-                    Ok(c) => {
-                        let bytes = to_set(&c).map(|b| b.len()).unwrap_or(0);
-                        ui.label(mono(format!("{bytes}/{} B", thumbpad_format::MAX_SET), 12.0).color(TEXT_DIM));
-                        widgets::badge(ui, "Valid", ACCENT);
-                    }
-                    Err(e) => {
-                        ui.label(RichText::new(e).color(ACCENT_2).small());
-                        widgets::badge(ui, "Fix", ACCENT_2);
+                    None => {
+                        ui.label(text(summary).color(MUTE));
+                        dot(ui, AMBER, 8.0);
                     }
                 }
-                ui.separator();
-                ui.label(RichText::new(&self.status).color(TEXT_DIM));
             });
         });
+        let all = [(Tab::Preview, "Preview"), (Tab::Gamepad, "Gamepad"), (Tab::Macros, "Macros")];
+        tabs(ui, bar.center(), ready && !self.blocked(), &mut self.tab, &all);
+    }
+
+    fn waiting_screen(&mut self, ui: &mut Ui) {
+        egui::CentralPanel::default().frame(egui::Frame::new().fill(Color32::from_rgb(0xF7, 0xF7, 0xF6))).show(ui, |ui| {
+            let h = ui.available_height();
+            ui.add_space(((h - 490.0) / 2.0).max(10.0));
+            ui.vertical_centered(|ui| {
+                let r = self.thumby.show(ui, 260.0, 0, None);
+                let x = r.center().x;
+                let (cable, _) = ui.allocate_exact_size(vec2(260.0, 46.0), egui::Sense::hover());
+                let top = cable.top() - 12.0;
+                ui.painter().rect_filled(egui::Rect::from_min_max(pos2(x - 4.0, top), pos2(x + 4.0, cable.bottom())), 3.0, Color32::from_gray(0xC6));
+                ui.painter().rect_filled(egui::Rect::from_min_size(pos2(x - 9.0, top), vec2(18.0, 9.0)), 2.0, Color32::from_gray(0xA8));
+                ui.add_space(20.0);
+                let stuck = self.opening.is_some_and(|t| t.elapsed() > STUCK_AFTER);
+                let (title, lead) = match &self.link {
+                    _ if stuck => (
+                        "Your Thumbpad is not answering",
+                        "It is plugged in but has stopped responding. Switch it off and on again.".to_string(),
+                    ),
+                    Link::Busy => (
+                        "Another app is using your Thumbpad",
+                        "Close other Studio windows or anything else talking to it. Studio connects as soon as it is free.".to_string(),
+                    ),
+                    Link::Loading(_) => ("Reading your Thumbpad", "Loading your macros and button settings.".into()),
+                    Link::Old(i) => (
+                        "This Thumbpad needs newer firmware",
+                        format!("It runs {} and this Studio needs a newer build. Run scripts/flash.sh in the thumbpad folder, then plug it in again.", i.version),
+                    ),
+                    Link::Searching | Link::Ready(_) => (
+                        "Connect your Thumbpad",
+                        format!("Plug it into this {COMPUTER} with a USB-C cable. Studio opens your macros and button settings as soon as it connects."),
+                    ),
+                };
+                ui.label(bold(title).size(22.0));
+                ui.allocate_ui(vec2(520.0, 44.0), |ui| ui.label(text(lead).size(14.0).color(MUTE)));
+                if let Some(e) = &self.error {
+                    ui.label(text(e).color(RED));
+                }
+                if self.doc.dirty() {
+                    ui.label(medium("Your changes are kept until you can push them."));
+                }
+                ui.add_space(10.0);
+                if matches!(self.link, Link::Searching) && !stuck {
+                    for s in [
+                        "Use a cable that carries data, not a charge-only cable.".to_string(),
+                        "Switch the Thumby on.".into(),
+                        format!("Plug it straight into the {COMPUTER} if a hub does not work."),
+                    ] {
+                        ui.label(text(s));
+                    }
+                    ui.add_space(14.0);
+                    ui.allocate_ui(vec2(170.0, 20.0), |ui| {
+                        ui.horizontal(|ui| {
+                            ui.add(egui::Spinner::new().size(14.0).color(BLUE));
+                            ui.label(text("Looking for a Thumbpad…").color(MUTE));
+                        });
+                    });
+                    ui.add_space(6.0);
+                    ui.label(text("Dark screen and nothing found? It may be in update mode. Switch it off and on again.").size(12.0).color(MUTE));
+                }
+            });
+        });
+    }
+
+    fn undo_bar(&mut self, ctx: &egui::Context) {
+        let Some(u) = &mut self.undo else { return };
+        // It covers the deletion only: gone after any other edit.
+        let after = u.after.get_or_insert_with(|| self.doc.draft.clone());
+        if u.at.elapsed() > UNDO_FOR || *after != self.doc.draft {
+            self.undo = None;
+            return;
+        }
+        ctx.request_repaint_after(Duration::from_millis(500));
+        let mut back = false;
+        egui::Area::new(egui::Id::unique("undo")).anchor(egui::Align2::CENTER_BOTTOM, vec2(0.0, -18.0)).show(ctx, |ui| {
+            egui::Frame::new().fill(INK).corner_radius(8).inner_margin(Margin::symmetric(14, 8)).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(text(&u.label).color(Color32::WHITE));
+                    back = ui.add(egui::Button::new(medium("Undo").color(Color32::from_rgb(0x7A, 0xB8, 0xFF))).frame(false)).clicked();
+                });
+            });
+        });
+        if back {
+            if let Some(u) = self.undo.take() {
+                self.doc.draft = u.before;
+                self.fix_selection();
+            }
+        }
     }
 
     fn record(&mut self, ctx: &egui::Context) {
-        if !self.recording {
+        if !self.recording || self.tab != Tab::Macros {
+            self.recording = false;
             return;
         }
-        let events = ctx.input(|i| i.events.clone());
-        for e in events {
-            if let egui::Event::Key { key, pressed: true, repeat: false, modifiers, .. } = e {
-                let Some(chord) = keymap::chord(key, modifiers) else { continue };
-                let Some(m) = self.macros.get_mut(self.selected) else { return };
-                let now = Instant::now();
-                if self.record_waits {
-                    if let Some(last) = self.last_key {
-                        let ms = now.duration_since(last).as_millis();
-                        if ms >= MIN_WAIT_MS && m.steps.len() < MAX_STEPS {
-                            m.steps.push(format!("wait {}", ms.min(u16::MAX as u128)));
-                        }
-                    }
-                }
-                self.last_key = Some(now);
-                if m.steps.len() < MAX_STEPS {
-                    m.steps.push(chord);
-                    self.dirty = true;
-                }
+        ctx.memory_mut(|m| m.stop_text_input());
+        let (events, mods) = ctx.input(|i| (i.events.clone(), i.modifiers));
+        if let Some(m) = self.selected.and_then(|id| self.doc.draft.get_mut(id)) {
+            for e in &events {
+                model::record(&mut m.steps, e, mods);
             }
         }
     }
 
-    fn paste_window(&mut self, ctx: &egui::Context) {
-        if !self.paste_open {
-            return;
-        }
-        let bad: Vec<char> = {
-            let mut v: Vec<char> = self
-                .paste_text
-                .chars()
-                .filter(|c| !(*c == '\n' || *c == '\t' || (' '..='~').contains(c)))
-                .collect();
-            v.sort();
-            v.dedup();
-            v
+    /// The Thumbpad follows the tab: test or live in Preview, showing its
+    /// Gamepad screen in Gamepad, and normal anywhere else. It is also let go
+    /// from Gamepad when Studio is not in front, so it works in a game.
+    fn sync_preview(&mut self, focused: bool) {
+        let ready = matches!(self.link, Link::Ready(_)) && self.update.is_none();
+        let want = match self.tab {
+            Tab::Preview if ready && self.live => mode::LIVE,
+            Tab::Preview if ready => mode::TEST,
+            Tab::Gamepad if ready && focused => mode::GAMEPAD,
+            _ => mode::OFF,
         };
-        let mut open = true;
-        let mut add = false;
-        egui::Window::new("Paste text").open(&mut open).collapsible(false).default_width(520.0).show(ctx, |ui| {
-            ui.label("Each line becomes a \"type\" step followed by Enter (no Enter after the last line).");
-            ui.add(
-                egui::TextEdit::multiline(&mut self.paste_text)
-                    .desired_rows(10)
-                    .desired_width(f32::INFINITY)
-                    .font(egui::TextStyle::Monospace),
-            );
-            if !bad.is_empty() {
-                let list: String = bad.iter().map(|c| format!("{c:?} ")).collect();
-                ui.label(
-                    RichText::new(format!("The Thumbpad types US-keyboard ASCII only. Not typable: {list}"))
-                        .color(Color32::from_rgb(255, 159, 67)),
-                );
-                if ui.button("Remove unsupported characters").clicked() {
-                    self.paste_text.retain(|c| c == '\n' || c == '\t' || (' '..='~').contains(&c));
-                }
-            }
-            ui.horizontal(|ui| {
-                let ok = bad.is_empty() && !self.paste_text.is_empty();
-                if ui.add_enabled(ok, egui::Button::new("Add to macro")).clicked() {
-                    add = true;
-                }
-            });
-        });
-        if add {
-            if let Some(m) = self.macros.get_mut(self.selected) {
-                let lines: Vec<&str> = self.paste_text.split('\n').collect();
-                for (li, line) in lines.iter().enumerate() {
-                    let chars: Vec<char> = line.chars().collect();
-                    for chunk in chars.chunks(TYPE_CHUNK) {
-                        m.steps.push(format!("type {}", chunk.iter().collect::<String>()));
-                    }
-                    if li + 1 < lines.len() {
-                        m.steps.push("enter".into());
-                    }
-                }
-                m.steps.retain(|s| s != "type ");
-                self.dirty = true;
-            }
-            self.paste_text.clear();
-            self.paste_open = false;
-        } else {
-            self.paste_open = open;
+        if self.tab != Tab::Preview || want == mode::OFF {
+            self.release_buttons();
+        }
+        if want == mode::OFF {
+            self.device_mask = 0;
+        }
+        if want != self.sent_mode {
+            self.sent_mode = want;
+            let _ = self.tx.send(Cmd::Preview(want));
         }
     }
 
-    fn bootloader_window(&mut self, ctx: &egui::Context) {
-        if !self.confirm_bootloader {
+    fn frame(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx().clone();
+        if !self.themed {
+            // Fonts load between frames: draw from the next one.
+            theme::apply(&ctx);
+            self.themed = true;
+            ctx.request_repaint();
             return;
         }
-        egui::Window::new("Update firmware").collapsible(false).resizable(false).show(ctx, |ui| {
-            ui.label("Restart the Thumbpad into its USB bootloader?");
-            ui.label(RichText::new("Then flash a build with scripts/flash.sh or picotool. Unplug and replug to cancel.").weak());
-            ui.horizontal(|ui| {
-                if ui.button("Restart into bootloader").clicked() {
-                    let _ = self.tx.send(Cmd::Bootloader);
-                    self.confirm_bootloader = false;
-                }
-                if ui.button("Cancel").clicked() {
-                    self.confirm_bootloader = false;
-                }
-            });
-        });
+        self.handle_events(&ctx);
+        self.record(&ctx);
+        egui::Panel::top("bar")
+            .exact_size(BAR_HEIGHT)
+            .frame(egui::Frame::new().fill(BAR))
+            .show(ui, |ui| self.bar(ui));
+        // Set before drawing Preview, so a press there is never sent first.
+        self.sync_preview(ctx.input(|i| i.viewport().focused.unwrap_or(true)));
+        // During an update the screen behind the sheet stays put.
+        if matches!(self.link, Link::Ready(_)) || self.update.is_some() {
+            match self.tab {
+                Tab::Macros => self.macros_screen(ui),
+                Tab::Gamepad | Tab::Preview => self.device_screen(ui),
+            }
+        } else {
+            self.waiting_screen(ui);
+        }
+        self.undo_bar(&ctx);
+        self.dialogs(&ctx);
     }
 }
 
 impl eframe::App for Studio {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        let ctx = ui.ctx().clone();
-        self.handle_events(&ctx);
-        self.record(&ctx);
-
-        let title = format!(
-            "Thumbpad Studio{}{}",
-            self.path.as_ref().map(|p| format!(" · {}", p.display())).unwrap_or_default(),
-            if self.dirty { " •" } else { "" }
-        );
-        ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
-
-        let bar = |fill| egui::Frame::new().fill(fill).inner_margin(egui::Margin::symmetric(12, 8));
-        let header = egui::Panel::top("header").frame(bar(HEADER)).show(ui, |ui| self.header(ui));
-        // The device's teal rule under the header.
-        let r = header.response.rect;
-        ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("header-rule")))
-            .hline(r.x_range(), r.bottom(), egui::Stroke::new(2.0, ACCENT));
-        egui::Panel::bottom("footer").frame(bar(HEADER)).show(ui, |ui| self.footer(ui));
-        egui::Panel::left("device")
-            .resizable(false)
-            .exact_size(128.0 * MIRROR_SCALE + 20.0 + 32.0)
-            .frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin::symmetric(16, 4)))
-            .show(ui, |ui| self.device_panel(ui));
-        egui::Panel::left("macros")
-            .resizable(true)
-            .default_size(280.0)
-            .frame(egui::Frame::new().fill(HEADER).inner_margin(egui::Margin::symmetric(12, 4)))
-            .show(ui, |ui| self.macro_list(ui));
-        egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin::symmetric(16, 4)))
-            .show(ui, |ui| self.macro_editor(ui));
-
-        if let Some((title, text, at)) = &self.toast {
-            if at.elapsed() < TOAST_FOR {
-                widgets::toast(&ctx, title, text);
-                ctx.request_repaint_after(Duration::from_millis(200));
-            } else {
-                self.toast = None;
-            }
-        }
-        self.paste_window(&ctx);
-        self.bootloader_window(&ctx);
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        self.frame(ui);
     }
 }

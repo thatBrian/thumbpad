@@ -1,0 +1,46 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+:root{--side:#EBEBEA;--line:#D8D8D6;--ink:#1D1D1F;--mute:#86868B;--blue:#0A7AFF}
+*{box-sizing:border-box;margin:0}
+body{width:1180px;height:800px;font:13px -apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;color:var(--ink);background:#fff;display:grid;grid-template-columns:250px 1fr 320px;grid-template-rows:52px 1fr;overflow:hidden}
+.top{grid-column:1/-1;display:flex;align-items:center;gap:10px;padding:0 16px 0 88px;background:#F6F6F5;border-bottom:1px solid var(--line)}
+.dots{position:absolute;left:18px;top:20px;display:flex;gap:8px}.dots i{width:12px;height:12px;border-radius:50%;background:#FF5F57}.dots i:nth-child(2){background:#FEBC2E}.dots i:nth-child(3){background:#28C840}
+.top h1{font-size:13px;font-weight:600}.top .st{color:var(--mute);margin-left:6px}
+.seg{margin-left:auto;display:flex;gap:8px}.seg span{padding:5px 12px;border-radius:6px;background:#fff;border:1px solid var(--line);font-weight:500}
+.seg .p{background:var(--blue);color:#fff;border-color:var(--blue)}
+aside{background:var(--side);border-right:1px solid var(--line);padding:14px 10px}
+aside h4{font-size:11px;color:var(--mute);font-weight:600;padding:8px 8px 6px}
+.row{display:flex;justify-content:space-between;padding:6px 8px;border-radius:6px;font-size:13px}
+.row em{font-style:normal;color:var(--mute)}
+.row.sel{background:var(--blue);color:#fff}.row.sel em{color:#dce9ff}
+.new{color:var(--blue);padding:8px}
+main{padding:28px 34px}
+main h2{font-size:22px;font-weight:600}
+main .sub{color:var(--mute);margin:4px 0 22px}
+table{width:100%;border-collapse:collapse}
+td{padding:11px 8px;border-bottom:1px solid #EFEFEE;font-size:13px}
+td:first-child{width:28px;color:var(--mute);text-align:right}
+td.k{width:110px;color:var(--mute)}
+.kc{display:inline-block;min-width:26px;text-align:center;padding:3px 7px;margin-right:4px;border:1px solid #CFCFCD;border-bottom-width:2px;border-radius:5px;background:#FAFAF9;font-weight:500}
+.bar{display:flex;gap:8px;margin-top:18px}.bar span{padding:5px 12px;border-radius:6px;border:1px solid var(--line)}
+.rec{color:#E5352B}
+.insp{border-left:1px solid var(--line);background:#FAFAF9;padding:22px}
+.insp h4{font-size:11px;color:var(--mute);font-weight:600;margin-bottom:10px}
+.mir{width:272px;height:272px;border-radius:14px;background:#111;padding:8px;box-shadow:0 8px 24px rgba(0,0,0,.18)}
+.mir img{width:256px;height:256px;image-rendering:pixelated;border-radius:4px}
+.ctl{display:flex;justify-content:space-between;align-items:center;margin:20px 6px}
+.pad{display:grid;grid-template-columns:repeat(3,28px);gap:2px}.pad i{height:28px;border-radius:5px;background:#E6E6E5}.pad i:nth-child(odd){visibility:hidden}
+.fb{display:flex;gap:10px}.fb i{width:38px;height:38px;border-radius:50%;background:#E6E6E5;display:grid;place-items:center;font-style:normal;font-weight:600}
+.meta{color:var(--mute);line-height:1.8;margin-top:8px}
+</style></head><body>
+<div class="dots"><i></i><i></i><i></i></div>
+<div class="top"><h1>Thumbpad Studio</h1><span class="st">● Connected</span><div class="seg"><span>Pull</span><span class="p">Push to Thumbpad</span></div></div>
+<aside><h4>Macros</h4><div class="row sel">Open Terminal<em>5</em></div><div class="row">Screenshot area<em>1</em></div><div class="row">Spotlight<em>1</em></div><div class="new">＋ New macro</div></aside>
+<main><h2>Open Terminal</h2><p class="sub">Opens Spotlight and launches Terminal.</p>
+<table><tr><td>1</td><td class="k">Press</td><td><span class="kc">⌘</span><span class="kc">Space</span></td></tr>
+<tr><td>2</td><td class="k">Wait</td><td>400 ms</td></tr><tr><td>3</td><td class="k">Type</td><td>Terminal</td></tr>
+<tr><td>4</td><td class="k">Wait</td><td>300 ms</td></tr><tr><td>5</td><td class="k">Press</td><td><span class="kc">Return</span></td></tr></table>
+<div class="bar"><span class="rec">● Record</span><span>Paste text…</span><span>＋ Step</span></div></main>
+<div class="insp"><h4>Device</h4><div class="mir"><img src="screen.png"></div>
+<div class="ctl"><div class="pad"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="fb"><i>B</i><i>A</i></div></div>
+<p class="meta">Firmware 2f82ef6<br>3 macros stored on the device</p></div>
+</body></html>

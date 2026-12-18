@@ -29,13 +29,16 @@ use embedded_graphics::pixelcolor::Rgb565;
 use panic_halt as _;
 use static_cell::StaticCell;
 use thumbpad_ui::app::{App, Effect};
-use thumbpad_ui::{Buttons, Screen};
+use thumbpad_format::{pad as bits, Binding, Dpad, Pads, MAX_FOLDERS, MAX_MACROS, NO_FOLDER};
+use thumbpad_proto::{preview, Activity};
+use thumbpad_ui::{Buttons, Library, Screen};
 
 mod keys;
 mod lcd;
 mod report;
 mod serial;
 mod store;
+mod usbdrv;
 
 bind_interrupts!(struct Irqs {
     USBCTRL_IRQ => usb::InterruptHandler<USB>;
@@ -60,7 +63,9 @@ static EDGE_TEST: AtomicBool = AtomicBool::new(false);
 static COMBO_PCT: AtomicU8 = AtomicU8::new(0);
 const COMBO_MS: u64 = 2000;
 const COMBO_SHOW_MS: u64 = 300;
-static NAMES: StaticCell<[&'static str; thumbpad_format::MAX_MACROS]> = StaticCell::new();
+static NAMES: StaticCell<[&'static str; MAX_MACROS]> = StaticCell::new();
+static FOLDER_OF: StaticCell<[u8; MAX_MACROS]> = StaticCell::new();
+static FOLDERS: StaticCell<[&'static str; MAX_FOLDERS]> = StaticCell::new();
 static RX_BUF: StaticCell<[u8; thumbpad_format::MAX_SET]> = StaticCell::new();
 static RLE_BUF: StaticCell<[u8; thumbpad_proto::RLE_MAX]> = StaticCell::new();
 
@@ -79,6 +84,28 @@ impl Macros {
             Macros::Stored(set) => set.len(),
         }
     }
+}
+
+/// Nine buttons as a mask (`thumbpad-format`'s bits, same as the protocol's).
+fn mask_of(b: &Buttons) -> u16 {
+    [
+        (b.up, bits::UP),
+        (b.down, bits::DOWN),
+        (b.left, bits::LEFT),
+        (b.right, bits::RIGHT),
+        (b.a, bits::A),
+        (b.b, bits::B),
+        (b.lb, bits::L),
+        (b.rb, bits::R),
+        (b.menu, bits::MENU),
+    ]
+    .into_iter()
+    .fold(0, |m, (on, bit)| if on { m | bit } else { m })
+}
+
+/// Each set bit of a mask.
+fn each_bit(mask: u16) -> impl Iterator<Item = u16> {
+    (0..16).map(|i| 1u16 << i).filter(move |b| mask & b != 0)
 }
 
 /// The nine buttons. Pin numbers are facts read from TinyCircuits' engine
@@ -179,6 +206,21 @@ async fn run_macro<'d, 's, D: embassy_usb::driver::Driver<'d>>(
     }
 }
 
+async fn run_index<'d, D: embassy_usb::driver::Driver<'d>>(kb: &mut HidWriter<'d, D, 8>, macros: Macros, i: usize) {
+    match macros {
+        Macros::Builtin => {
+            if let Some(m) = keys::MACROS.get(i) {
+                run_macro(kb, m.steps.iter().copied()).await;
+            }
+        }
+        Macros::Stored(set) => {
+            if let Some(m) = set.get(i) {
+                run_macro(kb, m.steps()).await;
+            }
+        }
+    }
+}
+
 fn hid_config<'a>(descriptor: &'a [u8], max_packet_size: u16) -> HidConfig<'a> {
     HidConfig {
         report_descriptor: descriptor,
@@ -221,7 +263,7 @@ async fn main(_spawner: Spawner) {
     let fb: &'static Mutex<CriticalSectionRawMutex, Fb> = FRAMEBUFFER.init(Mutex::new(Fb::new()));
 
     // USB
-    let driver = usb::Driver::new(p.USB, Irqs);
+    let driver = usbdrv::Patient(usb::Driver::new(p.USB, Irqs));
     // pid.codes test VID/PID: fine for a private device, never for a product.
     let mut config = Config::new(0x1209, 0x0001);
     config.manufacturer = Some("thatBrian");
@@ -265,12 +307,25 @@ async fn main(_spawner: Spawner) {
         Some((set, _)) => Macros::Stored(set),
         None => Macros::Builtin,
     };
-    let names = NAMES.init([""; thumbpad_format::MAX_MACROS]);
+    let names = NAMES.init([""; MAX_MACROS]);
     match macros {
         Macros::Builtin => keys::MACROS.iter().zip(names.iter_mut()).for_each(|(m, n)| *n = m.name),
         Macros::Stored(set) => set.iter().zip(names.iter_mut()).for_each(|(m, n)| *n = m.name),
     }
-    let names: &'static [&'static str] = &names[..macros.len()];
+    let folder_of = FOLDER_OF.init([NO_FOLDER; MAX_MACROS]);
+    let folders = FOLDERS.init([""; MAX_FOLDERS]);
+    let mut folder_count = 0;
+    let mut pads = Pads::DEFAULT;
+    if let Macros::Stored(set) = macros {
+        pads = set.pads();
+        set.iter().zip(folder_of.iter_mut()).for_each(|(m, f)| *f = m.folder.unwrap_or(NO_FOLDER));
+        for (f, n) in set.folders().zip(folders.iter_mut()) {
+            *n = f.name;
+            folder_count += 1;
+        }
+    }
+    let lib: Library<'static> =
+        Library { names: &names[..macros.len()], folder_of, folders: &folders[..folder_count] };
     let ctx = serial::Ctx {
         fb,
         flash: store::DevFlash::new_blocking(p.FLASH),
@@ -286,10 +341,14 @@ async fn main(_spawner: Spawner) {
         let mut last_report: Option<[u8; report::LEN]> = None;
         let mut last_screen: Option<Screen<'static>> = None;
         let mut combo_since: Option<u64> = None;
+        let mut last_kb = [0u8; 8];
+        let mut pad_before = 0u16; // buttons held in Gamepad mode last time round
+        let mut told_held: Option<u16> = None; // last `Held` report
+        let mut before = 0u16; // buttons held last time round
 
         if pad.read().b {
             EDGE_TEST.store(true, Ordering::Relaxed);
-            SCREEN.signal(app.screen(names, false));
+            SCREEN.signal(app.screen(lib, false));
             while !pad.read().a {
                 Timer::after_millis(5).await;
             }
@@ -303,9 +362,23 @@ async fn main(_spawner: Spawner) {
             let now = Instant::now().as_millis();
             let physical = pad.read();
             let mut remote = serial::remote_buttons(now);
-            if app.on_macro_page() {
+            // Read once per round: whatever starts in test mode stays silent
+            // even if the mode lapses halfway through.
+            let mode = serial::preview_mode(now);
+            let test = matches!(mode, preview::TEST | preview::GAMEPAD);
+            app.pin_gamepad(mode == preview::GAMEPAD);
+            let watched = mode != preview::OFF;
+            // Retried until it goes out, so a button never looks stuck.
+            let held_now = mask_of(&physical);
+            if !watched {
+                told_held = None;
+            } else if told_held != Some(held_now) && serial::report(Activity::Held(held_now)) {
+                told_held = Some(held_now);
+            }
+            if app.on_macro_page() && !test {
                 // Never let the host fire a macro: that would be keystroke
-                // injection past the OS's input permissions.
+                // injection past the OS's input permissions. In test mode
+                // nothing is typed, so it may.
                 remote &= !thumbpad_proto::buttons::A;
             }
             let b = with_remote(physical, remote);
@@ -320,7 +393,7 @@ async fn main(_spawner: Spawner) {
                     let pct = (held * 100 / COMBO_MS).clamp(1, 100) as u8;
                     if pct != COMBO_PCT.load(Ordering::Relaxed) {
                         COMBO_PCT.store(pct, Ordering::Relaxed);
-                        SCREEN.signal(app.screen(names, false));
+                        SCREEN.signal(app.screen(lib, false));
                     }
                 }
                 if held >= COMBO_MS {
@@ -333,28 +406,83 @@ async fn main(_spawner: Spawner) {
             } else if combo_since.take().is_some() && COMBO_PCT.swap(0, Ordering::Relaxed) != 0 {
                 last_screen = None; // redraw the normal screen
             }
-            let effect = app.update(b, now, macros.len());
+            let was = (app.page(), app.folder(), app.selected_macro(lib));
+            let in_gamepad = app.gamepad_live();
+            let effect = app.update(b, now, lib);
 
-            let shown = if app.gamepad_live() { b } else { Buttons::default() };
-            let rep = report::encode(&shown);
+            let mask = mask_of(&b);
+            if watched {
+                if !in_gamepad {
+                    each_bit(mask & !before).for_each(|bit| {
+                        serial::report(Activity::Press(bit));
+                    });
+                }
+                if app.page() != was.0 {
+                    serial::report(Activity::Page(app.page()));
+                }
+                match app.folder() {
+                    Some(f) if was.1 != Some(f) => {
+                        serial::report(Activity::Folder(f as u8));
+                    }
+                    _ => {}
+                }
+                match app.selected_macro(lib) {
+                    Some(i) if was.2 != Some(i) => {
+                        serial::report(Activity::Select(i as u8));
+                    }
+                    _ => {}
+                }
+            }
+            before = mask;
+
+            // Gamepad mode. Remote presses move the gamepad, but only
+            // physical ones reach the keyboard (same rule as the macro list).
+            let live = if app.gamepad_live() { mask } else { 0 };
+            let physical_live = live & held_now;
+            let fresh = live & !pad_before;
+            pad_before = live;
+            if watched {
+                for bit in each_bit(fresh) {
+                    let sent = !test && (physical_live & bit != 0 || !pads.types(bit));
+                    serial::report(Activity::Pad { bit, sent });
+                }
+            }
+            let (pad_mask, kb_mask) = if test { (0, 0) } else { (live, physical_live) };
+            let shown = if pads.dpad == Dpad::Hat && pad_mask != 0 { b } else { Buttons::default() };
+            let rep = report::encode(pads.held(pad_mask).buttons, &shown);
+            let held = pads.held(kb_mask);
+            let k = held.keys;
+            let kb = [held.mods, 0, k[0], k[1], k[2], k[3], k[4], k[5]];
+            if kb != last_kb && send(&mut kb_hid, &kb).await {
+                last_kb = kb;
+            }
             if last_report != Some(rep) && send(&mut pad_hid, &rep).await {
                 last_report = Some(rep);
             }
 
-            let screen = app.screen(names, CONFIGURED.load(Ordering::Relaxed));
+            let screen = app.screen(lib, CONFIGURED.load(Ordering::Relaxed));
             if last_screen != Some(screen) {
                 SCREEN.signal(screen);
                 last_screen = Some(screen);
             }
 
-            if let Effect::RunMacro(i) = effect {
-                match macros {
-                    Macros::Builtin => run_macro(&mut kb_hid, keys::MACROS[i].steps.iter().copied()).await,
-                    Macros::Stored(set) => {
-                        if let Some(m) = set.get(i) {
-                            run_macro(&mut kb_hid, m.steps()).await;
-                        }
+            if !test {
+                for bit in each_bit(fresh & physical_live) {
+                    match pads.get(bit) {
+                        Some(Binding::Key { mods, key, hold: false }) => tap(&mut kb_hid, mods, key).await,
+                        Some(Binding::Macro(i)) => run_index(&mut kb_hid, macros, i as usize).await,
+                        _ => continue,
                     }
+                    // Both end with every key up: send held keys again.
+                    last_kb = [0; 8];
+                }
+            }
+            if let Effect::RunMacro(i) = effect {
+                if watched {
+                    serial::report(Activity::Run { index: i as u8, sent: !test });
+                }
+                if !test {
+                    run_index(&mut kb_hid, macros, i).await;
                 }
             }
             Timer::after_millis(1).await;

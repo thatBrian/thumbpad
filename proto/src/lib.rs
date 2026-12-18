@@ -9,7 +9,7 @@
 //! port in the middle of a frame.
 #![no_std]
 
-pub const PROTO_VERSION: u8 = 2;
+pub const PROTO_VERSION: u8 = 4;
 pub const SYNC: [u8; 2] = [0xA5, 0x5A];
 pub const HEADER_LEN: usize = 7;
 pub const CRC_LEN: usize = 4;
@@ -30,6 +30,10 @@ pub mod kind {
     pub const BUTTONS: u8 = 0x05;
     /// Reboot into the USB bootloader (no reply).
     pub const BOOTLOADER: u8 = 0x06;
+    /// payload: [mode u8] (see `preview`). Starts `EVENT`s; lapses after
+    /// `PREVIEW_HOLD_MS` unless repeated, so the Thumbpad goes back to normal
+    /// by itself when the host goes away.
+    pub const PREVIEW: u8 = 0x07;
 
     /// payload: `Info::encode`.
     pub const INFO: u8 = 0x81;
@@ -41,10 +45,71 @@ pub mod kind {
     pub const FRAME: u8 = 0x84;
     /// payload: message (UTF-8).
     pub const ERROR: u8 = 0x85;
+    /// payload: `Activity::encode`.
+    pub const EVENT: u8 = 0x86;
 }
 
 /// Remote buttons stay pressed this long after the last `BUTTONS` message.
 pub const REMOTE_HOLD_MS: u64 = 300;
+
+pub const PREVIEW_HOLD_MS: u64 = 1500;
+
+pub mod preview {
+    pub const OFF: u8 = 0;
+    /// Nothing reaches the computer; the device only reports what it would do.
+    pub const TEST: u8 = 1;
+    /// Normal output, plus reports.
+    pub const LIVE: u8 = 2;
+    /// Like `TEST`, with the device held on its Gamepad screen. It goes back
+    /// to the screen it was on when this ends.
+    pub const GAMEPAD: u8 = 3;
+}
+
+/// Something the device did, for Studio's Output list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Activity {
+    /// A button went down in a menu (its bit in `buttons`).
+    Press(u16),
+    /// Opened a screen: 0 mode picker, 1 gamepad, 2 macros.
+    Page(u8),
+    Folder(u8),
+    /// The highlighted macro changed.
+    Select(u8),
+    /// A macro ran. `sent`: it was really typed.
+    Run { index: u8, sent: bool },
+    /// A button went down in Gamepad mode.
+    Pad { bit: u16, sent: bool },
+    /// The physical buttons held right now; sent whenever that changes.
+    Held(u16),
+}
+
+impl Activity {
+    pub fn encode(self) -> [u8; 4] {
+        match self {
+            Activity::Press(b) => [0, b as u8, (b >> 8) as u8, 0],
+            Activity::Page(p) => [1, p, 0, 0],
+            Activity::Folder(f) => [2, f, 0, 0],
+            Activity::Select(i) => [3, i, 0, 0],
+            Activity::Run { index, sent } => [4, index, 0, sent as u8],
+            Activity::Pad { bit, sent } => [5, bit as u8, (bit >> 8) as u8, sent as u8],
+            Activity::Held(m) => [6, m as u8, (m >> 8) as u8, 0],
+        }
+    }
+    pub fn decode(p: &[u8]) -> Option<Self> {
+        let &[k, a, b, c] = p else { return None };
+        let bit = u16::from_le_bytes([a, b]);
+        Some(match k {
+            0 => Activity::Press(bit),
+            1 => Activity::Page(a),
+            2 => Activity::Folder(a),
+            3 => Activity::Select(a),
+            4 => Activity::Run { index: a, sent: c != 0 },
+            5 => Activity::Pad { bit, sent: c != 0 },
+            6 => Activity::Held(bit),
+            _ => return None,
+        })
+    }
+}
 
 pub mod buttons {
     pub const UP: u16 = 1 << 0;
@@ -318,6 +383,21 @@ mod tests {
         let mut buf = [0u8; 64];
         let n = info.encode(&mut buf);
         assert_eq!(Info::decode(&buf[..n]), Some(info));
+    }
+
+    #[test]
+    fn activity_round_trip() {
+        for a in [
+            Activity::Press(buttons::MENU),
+            Activity::Page(2),
+            Activity::Folder(3),
+            Activity::Select(63),
+            Activity::Run { index: 1, sent: true },
+            Activity::Pad { bit: buttons::MENU, sent: false },
+            Activity::Held(buttons::MENU | buttons::A),
+        ] {
+            assert_eq!(Activity::decode(&a.encode()), Some(a));
+        }
     }
 
     #[test]
