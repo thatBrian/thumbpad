@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 host="${THUMBPAD_BUILD_HOST:-mbp-m1-gray-big}"
 version="$(git rev-parse --short HEAD)"
-git diff --quiet HEAD -- ui firmware sim || version="$version+"
+git diff --quiet HEAD -- ui firmware format proto || version="$version+"
 name="$(date +%Y-%m-%d)-${version}"
 
 rsync -a --delete --exclude target/ --exclude /.git --exclude /shots/ \

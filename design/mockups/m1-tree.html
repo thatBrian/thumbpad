@@ -1,0 +1,28 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="native.css"><style>
+.wrap{grid-template-columns:260px 1fr 300px}
+.search{margin:2px 6px 8px;border:1px solid var(--line);border-radius:6px;background:#fff;padding:5px 8px;color:var(--mute)}
+main{padding:26px 34px}
+.crumb{color:var(--mute);font-size:12px}
+main h2{font-size:22px;font-weight:600;margin-top:2px}.sub{color:var(--mute);margin:4px 0 20px}
+table{width:100%;border-collapse:collapse}td{padding:11px 8px;border-bottom:1px solid var(--soft)}td:first-child{width:28px;color:var(--mute);text-align:right}td.k{width:100px;color:var(--mute)}
+.bar{display:flex;gap:8px;margin-top:18px}.rec{color:#E5352B}
+.ghost{position:absolute;left:150px;top:268px;background:#fff;border:1px solid var(--line);border-radius:6px;padding:5px 10px;box-shadow:0 8px 20px rgba(0,0,0,.18);transform:rotate(-2deg)}
+.insp{border-left:1px solid var(--line);background:#FAFAF9;padding:22px}
+.insp .mir img{width:240px;height:240px}
+.meta{color:var(--mute);line-height:1.7;margin-top:12px;font-size:12px}
+</style></head><body>
+<div class="dots"><i></i><i></i><i></i></div>
+<div class="top"><h1>Thumbpad Studio</h1><span class="st">● Connected</span><div class="tabs"><span>Gamepad</span><span class="on">Macros</span></div><div class="acts"><span>Pull</span><span class="p">Push to Thumbpad</span></div></div>
+<div class="wrap"><aside class="side"><div class="search">⌕ Search macros</div>
+<div class="row fold">📁 Mac<em>3</em></div><div class="row kid">Spotlight</div><div class="row kid">Screenshot area</div><div class="row kid">Lock screen</div>
+<div class="row fold drop">📁 Dev<em>3</em></div><div class="row kid sel">Open Terminal</div><div class="row kid">git status</div><div class="row kid">Paste plain text</div>
+<div class="row fold closed">📁 Zoom<em>3</em></div>
+<div class="row fold closed">📁 Snippets<em>2</em></div>
+<div class="row" style="margin-top:4px">Escape<em class="mute">no folder</em></div>
+<div class="new">＋ New macro &nbsp;&nbsp; ＋ New folder</div></aside>
+<div class="ghost">Paste plain text</div>
+<main><p class="crumb">Dev</p><h2>Open Terminal</h2><p class="sub">Opens Spotlight and launches Terminal.</p>
+<table><tr><td>1</td><td class="k">Press</td><td><span class="kc">⌘</span><span class="kc">Space</span></td></tr><tr><td>2</td><td class="k">Wait</td><td>400 ms</td></tr><tr><td>3</td><td class="k">Type</td><td>Terminal</td></tr><tr><td>4</td><td class="k">Wait</td><td>300 ms</td></tr><tr><td>5</td><td class="k">Press</td><td><span class="kc">Return</span></td></tr></table>
+<div class="bar"><span class="btn rec">● Record</span><span class="btn">Paste text…</span><span class="btn">＋ Step</span><span class="btn" style="margin-left:auto">Move to folder ▾</span></div></main>
+<div class="insp"><div class="h4">On the Thumbpad</div><div class="mir"><img src="screen.png"></div><p class="meta">Folders show up on the device as their own list: pick a folder, then a macro.<br>Drag a macro onto a folder to move it.</p></div></div>
+</body></html>

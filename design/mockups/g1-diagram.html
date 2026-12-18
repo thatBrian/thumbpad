@@ -1,0 +1,44 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="native.css"><style>
+.wrap{grid-template-columns:1fr 330px}
+.stage{position:relative;background:linear-gradient(#FBFBFA,#F2F2F1)}
+.thumby{position:absolute;left:300px;top:120px;width:250px;height:330px;border-radius:30px 30px 48px 30px;background:#fff;border:1px solid var(--line);box-shadow:0 20px 40px -18px rgba(0,0,0,.25);padding:20px}
+.thumby .mir{padding:6px;border-radius:8px}.thumby img{width:198px;height:198px}
+.c{position:absolute;background:#D9D9D7;border-radius:6px}
+.c.sel{background:var(--blue);box-shadow:0 0 0 4px rgba(10,122,255,.2)}
+.lab{position:absolute;display:flex;align-items:center;gap:8px;background:#fff;border:1px solid var(--line);border-radius:8px;padding:6px 10px;box-shadow:0 2px 6px rgba(0,0,0,.05);white-space:nowrap}
+.lab b{font-weight:600}
+.lab.sel{border-color:var(--blue);box-shadow:0 0 0 3px rgba(10,122,255,.18)}
+svg{position:absolute;inset:0;pointer-events:none}
+.panel{border-left:1px solid var(--line);background:#FAFAF9;padding:22px}
+.panel h2{font-size:18px;font-weight:600;margin-bottom:2px}
+.opt{border:1px solid var(--line);border-radius:10px;background:#fff;margin:14px 0}
+.opt div{padding:10px 12px;border-bottom:1px solid var(--soft);display:flex;gap:10px;align-items:center}.opt div:last-child{border:0}
+.radio{width:14px;height:14px;border-radius:50%;border:1.5px solid #BDBDBB}.radio.on{border:4px solid var(--blue)}
+.field{border:1px solid var(--line);border-radius:6px;padding:6px 10px;background:#fff;display:flex;justify-content:space-between;margin-top:6px}
+.note{font-size:12px;color:var(--mute);line-height:1.5;margin-top:14px}
+.prof{position:absolute;left:24px;top:20px;display:flex;gap:8px;align-items:center}
+</style></head><body>
+<div class="dots"><i></i><i></i><i></i></div>
+<div class="top"><h1>Thumbpad Studio</h1><span class="st">● Connected</span><div class="tabs"><span class="on">Gamepad</span><span>Macros</span></div><div class="acts"><span>Revert</span><span class="p">Push to Thumbpad</span></div></div>
+<div class="wrap"><div class="stage">
+<div class="prof"><span class="mute">Profile</span><span class="btn">Default ▾</span><span class="mute">Shows up as</span><span class="btn">Generic gamepad ▾</span></div>
+<div class="thumby"><div class="mir"><img src="screen.png"></div>
+<i class="c" style="left:40px;top:250px;width:22px;height:60px"></i><i class="c" style="left:21px;top:269px;width:60px;height:22px"></i>
+<i class="c sel" style="left:178px;top:236px;width:34px;height:34px;border-radius:50%"></i><i class="c" style="left:140px;top:262px;width:34px;height:34px;border-radius:50%"></i>
+<i class="c" style="left:-6px;top:-8px;width:70px;height:12px;border-radius:6px"></i><i class="c" style="left:186px;top:-8px;width:70px;height:12px;border-radius:6px"></i>
+<i class="c" style="left:95px;top:318px;width:44px;height:10px;border-radius:5px"></i></div>
+<svg><g stroke="#C7C7C5" stroke-width="1.2" fill="none">
+<path d="M345 112 L250 70"/><path d="M533 112 L640 70"/><path d="M340 400 L230 420"/><path d="M512 376 L650 330"/><path d="M478 403 L650 420"/><path d="M425 448 L425 520"/></g>
+<path d="M512 376 L650 330" stroke="#0A7AFF" stroke-width="1.6"/></svg>
+<div class="lab" style="left:120px;top:54px"><b>L</b><span class="pill">Gamepad L1</span></div>
+<div class="lab" style="left:640px;top:54px"><b>R</b><span class="pill">Gamepad R1</span></div>
+<div class="lab" style="left:80px;top:404px"><b>D-pad</b><span class="pill">D-pad</span></div>
+<div class="lab sel" style="left:650px;top:314px"><b>A</b><span class="kc">Space</span><span class="mute">key</span></div>
+<div class="lab" style="left:650px;top:404px"><b>B</b><span class="pill">Macro: Screenshot area</span></div>
+<div class="lab" style="left:360px;top:520px"><b>Menu</b><span class="pill">Start</span><span class="mute">· hold 1 s for the menu</span></div>
+</div>
+<div class="panel"><h2>A button</h2><p class="mute">What pressing A sends in gamepad mode.</p>
+<div class="opt"><div><span class="radio"></span>Gamepad button</div><div style="display:block"><div style="display:flex;gap:10px;align-items:center;padding:0;border:0"><span class="radio on"></span>Keyboard key</div><div class="field"><span><span class="kc">Space</span></span><span class="mute">Record…</span></div></div><div><span class="radio"></span>Run a macro</div><div><span class="radio"></span>Nothing</div></div>
+<div class="h4" style="padding:6px 0">While held</div><div class="opt"><div><span class="radio on"></span>Hold the key down</div><div><span class="radio"></span>Repeat every 100 ms</div></div>
+<p class="note">Click any control on the Thumby to change it. Changes apply after you push.</p></div></div>
+</body></html>

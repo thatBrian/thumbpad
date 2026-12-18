@@ -8,7 +8,20 @@
 #   "wait 400"      pause, in milliseconds
 #   "type Hello"    type the rest of the line (US layout, plain ASCII)
 #
-# Limits: 64 macros, names up to 24 characters, 64 steps per macro.
+# Limits: 64 macros, names up to 24 characters, 64 steps per macro, 16 folders.
+#
+# Folders (optional): list them, then give a macro folder = "Dev".
+#   [[folder]]
+#   name = "Dev"
+#   color = "green"        orange, blue, green, purple, red or teal
+#
+# Gamepad mode (optional): what each button sends.
+#   [gamepad]
+#   dpad = "dpad"          or "arrows", "wasd", "none"
+#   a = "button 1"         gamepad button 1-16
+#   l = "hold cmd+z"       a key or shortcut, held as long as the button
+#   r = "press cmd+z"      the same, pressed once
+#   menu = "macro Escape"  one of the macros below, or "none"
 
 [[macro]]
 name = "Screenshot area"

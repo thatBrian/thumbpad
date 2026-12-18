@@ -1,0 +1,22 @@
+[package]
+name = "thumbpad-studio"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Thumbpad Studio: edit macros and buttons, and try them on the Thumbpad"
+
+[[bin]]
+name = "thumbpad-studio"
+path = "src/main.rs"
+
+[dependencies]
+thumbpad-link = { path = "../link" }
+thumbpad-macrofile = { path = "../macrofile" }
+thumbpad-format = { path = "../format", features = ["alloc"] }
+eframe = "0.38"
+egui = "0.38"
+resvg = { version = "0.51", default-features = false }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+
+[dev-dependencies]
+egui_kittest = { version = "0.38", features = ["wgpu"] }

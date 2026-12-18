@@ -127,3 +127,84 @@ mod tests {
         assert!(parse_step("hyper+x").is_err());
     }
 }
+
+/// The name `key` accepts for a usage, preferring words over symbols.
+pub fn key_name(usage: u8) -> Option<String> {
+    let named = match usage {
+        0x28 => "enter",
+        0x29 => "esc",
+        0x2A => "backspace",
+        0x2B => "tab",
+        0x2C => "space",
+        0x4C => "delete",
+        0x49 => "insert",
+        0x4A => "home",
+        0x4B => "pageup",
+        0x4D => "end",
+        0x4E => "pagedown",
+        0x4F => "right",
+        0x50 => "left",
+        0x51 => "down",
+        0x52 => "up",
+        0x39 => "capslock",
+        _ => "",
+    };
+    if !named.is_empty() {
+        return Some(named.to_string());
+    }
+    let c = match usage {
+        0x04..=0x1D => (b'a' + usage - 0x04) as char,
+        0x1E..=0x26 => (b'1' + usage - 0x1E) as char,
+        0x27 => '0',
+        0x2D => '-',
+        0x2E => '=',
+        0x2F => '[',
+        0x30 => ']',
+        0x31 => '\\',
+        0x33 => ';',
+        0x34 => '\'',
+        0x35 => '`',
+        0x36 => ',',
+        0x37 => '.',
+        0x38 => '/',
+        0x3A..=0x45 => return Some(format!("f{}", usage - 0x3A + 1)),
+        0x68..=0x73 => return Some(format!("f{}", usage - 0x68 + 13)),
+        _ => return None,
+    };
+    Some(c.to_string())
+}
+
+/// The inverse of `parse_step`, for writing a pulled set back to TOML.
+pub fn format_step(step: &OwnedStep) -> String {
+    match step {
+        OwnedStep::Text(t) => format!("type {t}"),
+        OwnedStep::Wait(ms) => format!("wait {ms}"),
+        OwnedStep::Keys(mods, usage) => {
+            let mut s = String::new();
+            for (bit, name) in [(CTRL, "ctrl"), (ALT, "alt"), (SHIFT, "shift"), (GUI, "cmd")] {
+                if mods & bit != 0 {
+                    s.push_str(name);
+                    s.push('+');
+                }
+            }
+            match key_name(*usage) {
+                Some(k) => s.push_str(&k),
+                None => s.push_str(&format!("0x{usage:02x}")),
+            }
+            s
+        }
+    }
+}
+
+#[cfg(test)]
+mod round_trip {
+    use super::*;
+
+    #[test]
+    fn format_then_parse_is_identity() {
+        for s in ["cmd+shift+4", "ctrl+up", "enter", "f13", "alt+shift+cmd+v", "wait 400", "type Hi there!"] {
+            let step = parse_step(s).unwrap();
+            assert_eq!(parse_step(&format_step(&step)).unwrap(), step, "{s}");
+        }
+    }
+}

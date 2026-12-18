@@ -1,0 +1,35 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="native.css"><link rel="stylesheet" href="flow.css"><style>.wrap{grid-template-columns:200px 260px 1fr}.dot{width:9px;height:9px;border-radius:50%}
+.list{border-right:1px solid var(--line)}.lh{padding:14px 14px 8px;display:flex;justify-content:space-between;align-items:center}.lh b{font-size:15px}
+.search{margin:0 14px 8px;border:1px solid var(--line);border-radius:6px;padding:5px 8px;color:var(--mute)}
+.it{padding:9px 14px;border-bottom:1px solid var(--soft)}.it b{font-weight:500;display:block}.it span{color:var(--mute);font-size:12px}
+.it.sel{background:var(--blue);color:#fff}.it.sel span{color:#dce9ff}
+main{padding:26px 34px}main h2{font-size:22px;font-weight:600}.sub{color:var(--mute);margin:4px 0 20px;display:flex;gap:8px;align-items:center}
+table{width:100%;border-collapse:collapse}td{padding:11px 8px;border-bottom:1px solid var(--soft)}td:first-child{width:28px;color:var(--mute);text-align:right}td.k{width:100px;color:var(--mute)}
+.bar{display:flex;gap:8px;margin-top:18px}.rec{color:#E5352B}</style><style>.dim{position:absolute;inset:52px 0 0 0;background:rgba(255,255,255,.55)}
+.sheet{position:absolute;left:50%;top:52px;transform:translateX(-50%);width:420px;background:#fff;border:1px solid var(--line);border-top:0;border-radius:0 0 12px 12px;box-shadow:0 18px 40px rgba(0,0,0,.18);padding:22px 24px}
+.sheet h3{font-size:15px;font-weight:600}.sheet p{color:var(--mute);margin:4px 0 14px}
+.st{display:flex;gap:10px;align-items:center;padding:5px 0}.ok{color:#28A745}.spin{width:14px;height:14px;border-radius:50%;border:2px solid #D8D8D6;border-top-color:var(--blue)}
+.wait{color:#C7C7C5}.prog{height:6px;border-radius:3px;background:var(--soft);margin-top:14px;overflow:hidden}.prog i{display:block;height:100%;width:70%;background:var(--blue)}</style></head><body>
+<div class="dots"><i></i><i></i><i></i></div>
+<div class="tb"><h1>Thumbpad Studio</h1><span class="devs "><i></i>Thumbpad · 2f82ef6</span>
+<div class="tabs "><span class="on">Macros</span><span class="">Gamepad</span><span class="">Preview</span></div>
+<div class="right"><span class="chg">Updating…</span><span class="push off">Push changes</span></div></div>
+<div class="wrap"><aside class="side"><h4>Folders</h4>
+<div class="row"><span class="dot" style="background:#8E8E93"></span>All macros<em>11</em></div>
+<div class="row"><span class="dot" style="background:#FF9F0A"></span>Mac<em>3</em></div>
+<div class="row sel"><span class="dot" style="background:#fff"></span>Dev<em>3</em></div>
+<div class="row"><span class="dot" style="background:#30D158"></span>Zoom<em>3</em></div>
+<div class="row"><span class="dot" style="background:#BF5AF2"></span>Snippets<em>2</em></div>
+<div class="new">＋ New folder</div></aside>
+<section class="list"><div class="lh"><b>Dev</b><span class="btn">＋</span></div><div class="search">⌕ Search all folders</div>
+<div class="it sel"><b>Open Terminal<span class="mod" style="background:#fff"></span></b><span>⌘ Space · Terminal · Return</span></div>
+<div class="it"><b>git status</b><span>Type “git status” · Return</span></div>
+<div class="it"><b>Paste plain text<span class="mod"></span></b><span>⌥ ⇧ ⌘ V</span></div></section>
+<main><h2>Open Terminal</h2><p class="sub"><span class="pill">● Dev</span><span>Opens Spotlight and launches Terminal.</span></p>
+<table><tr><td>1</td><td class="k">Press</td><td><span class="kc">⌘</span><span class="kc">Space</span></td></tr><tr><td>2</td><td class="k">Wait</td><td>400 ms</td></tr><tr><td>3</td><td class="k">Type</td><td>Terminal</td></tr><tr><td>4</td><td class="k">Wait</td><td>300 ms</td></tr><tr class="new-row"><td>5</td><td class="k">Press</td><td><span class="kc">Return</span><span class="mod"></span></td></tr></table>
+<div class="bar"><span class="btn rec">● Record</span><span class="btn">Paste text…</span><span class="btn">＋ Step</span><span class="btn" style="margin-left:auto">Try in Preview</span></div></main></div><div class="dim"></div>
+<div class="sheet"><h3>Updating your Thumbpad</h3><p>Keep it plugged in. This takes a few seconds.</p>
+<div class="st ok">✓ <span style="color:var(--ink)">Checked 11 macros and 6 button settings</span></div>
+<div class="st ok">✓ <span style="color:var(--ink)">Sent to the Thumbpad</span></div>
+<div class="st"><span class="spin"></span>Restarting the Thumbpad</div>
+<div class="st wait">○ Reconnecting</div><div class="prog"><i></i></div></div></body></html>
