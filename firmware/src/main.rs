@@ -301,11 +301,20 @@ async fn main(_spawner: Spawner) {
 
         loop {
             let now = Instant::now().as_millis();
-            let b = with_remote(pad.read(), serial::remote_buttons(now));
+            let physical = pad.read();
+            let mut remote = serial::remote_buttons(now);
+            if app.on_macro_page() {
+                // Never let the host fire a macro: that would be keystroke
+                // injection past the OS's input permissions.
+                remote &= !thumbpad_proto::buttons::A;
+            }
+            let b = with_remote(physical, remote);
 
             // LB + RB + Menu held for 2 s: reboot into the USB bootloader so
             // `picotool load` can flash a new build without the power switch.
-            if b.lb && b.rb && b.menu {
+            // Physical buttons only: the host must not reach the bootloader
+            // through remote presses.
+            if physical.lb && physical.rb && physical.menu {
                 let held = now - *combo_since.get_or_insert(now);
                 if held >= COMBO_SHOW_MS {
                     let pct = (held * 100 / COMBO_MS).clamp(1, 100) as u8;

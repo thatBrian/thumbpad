@@ -64,6 +64,12 @@ impl App {
         }
     }
 
+    /// True on the macro list, where A types a macro. The firmware ignores
+    /// remote A presses here: only a physical press may inject keystrokes.
+    pub fn on_macro_page(&self) -> bool {
+        self.page == Page::Macros
+    }
+
     /// True while the gamepad interface should report the live buttons.
     pub fn gamepad_live(&self) -> bool {
         self.page == Page::Gamepad && self.armed
