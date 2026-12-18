@@ -2,19 +2,24 @@
 //! edit, record and push its macros.
 mod device;
 mod keymap;
+mod theme;
+mod widgets;
 
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender};
 use std::time::Instant;
 
 use device::{Cmd, Ev};
-use egui::{Color32, Key, RichText, TextureHandle, TextureOptions, Vec2};
+use egui::{Color32, CornerRadius, Key, RichText, TextureHandle, TextureOptions};
+use theme::*;
 use thumbpad_format::shortcut::parse_step;
 use thumbpad_format::{MAX_MACROS, MAX_NAME, MAX_STEPS};
 use thumbpad_link::{buttons as btn, to_rgb8, Info, SOURCE_FLASH};
+use std::time::Duration;
 use thumbpad_macrofile::{builtins, from_set, from_toml, to_set, to_toml, OwnedMacro};
 
 const MIRROR_SCALE: f32 = 3.0;
+const TOAST_FOR: Duration = Duration::from_millis(2500);
 /// Longest text a single `type` step carries (the format allows 255).
 const TYPE_CHUNK: usize = 200;
 /// Gaps shorter than this between recorded keys are not saved as waits.
@@ -24,8 +29,8 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Thumbpad Studio")
-            .with_inner_size([1120.0, 720.0])
-            .with_min_inner_size([900.0, 560.0]),
+            .with_inner_size([1180.0, 860.0])
+            .with_min_inner_size([980.0, 800.0]),
         ..Default::default()
     };
     eframe::run_native("Thumbpad Studio", options, Box::new(|cc| Ok(Box::new(Studio::new(cc)))))
@@ -71,10 +76,12 @@ struct Studio {
     paste_open: bool,
     paste_text: String,
     confirm_bootloader: bool,
+    toast: Option<(String, String, Instant)>,
 }
 
 impl Studio {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        theme::apply(&cc.egui_ctx);
         let (tx, rx) = device::spawn(cc.egui_ctx.clone());
         Studio {
             tx,
@@ -95,6 +102,7 @@ impl Studio {
             paste_open: false,
             paste_text: String::new(),
             confirm_bootloader: false,
+            toast: None,
         }
     }
 
@@ -162,6 +170,7 @@ impl Studio {
                 Ev::Pushed(Ok(n)) => {
                     self.dirty = false;
                     self.status = format!("Pushed {n} macros; the Thumbpad is restarting");
+                    self.toast = Some(("Sent".into(), format!("{n} macros pushed"), Instant::now()));
                 }
                 Ev::Pushed(Err(e)) => self.status = format!("Push failed: {e}"),
                 Ev::Note(n) => self.status = n,
@@ -224,117 +233,41 @@ impl Studio {
 
     // ------------------------------------------------------------ panels
 
-    fn toolbar(&mut self, ui: &mut egui::Ui) {
+    fn header(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.heading("Thumbpad Studio");
-            ui.separator();
-            let (dot, text) = match &self.conn {
-                Some((port, info)) => (Color32::from_rgb(61, 214, 181), format!("{} · {}", info.version, port)),
-                None => (Color32::GRAY, "not connected".into()),
-            };
-            ui.label(RichText::new("●").color(dot));
-            ui.label(text);
+            ui.add_space(4.0);
+            ui.label(px_bold("Thumbpad", 22.0).color(TEXT));
+            ui.label(px("Studio", 22.0).color(ACCENT));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let connected = self.conn.is_some();
-                if ui.add_enabled(connected, egui::Button::new("Update firmware…")).clicked() {
-                    self.confirm_bootloader = true;
-                }
-                ui.separator();
-                let valid = self.compiled().is_ok() && !self.macros.is_empty();
-                if ui.add_enabled(connected && valid, egui::Button::new("⬆ Push to device")).clicked() {
-                    self.push();
-                }
-                if ui.add_enabled(connected, egui::Button::new("⬇ Pull from device")).clicked() {
-                    let _ = self.tx.send(Cmd::Pull);
-                }
-                ui.separator();
-                if ui.button("Save as…").clicked() {
-                    self.save(true);
-                }
-                if ui.button("Save").clicked() {
-                    self.save(false);
-                }
-                if ui.button("Open…").clicked() {
-                    self.open();
+                ui.add_space(4.0);
+                match &self.conn {
+                    Some((port, info)) => {
+                        widgets::badge(ui, "USB", ACCENT);
+                        ui.label(mono(info.version.clone(), 13.0).color(TEXT_DIM))
+                            .on_hover_text(port.as_str());
+                    }
+                    None => widgets::badge(ui, "No USB", ACCENT_2),
                 }
             });
         });
     }
 
     fn device_panel(&mut self, ui: &mut egui::Ui) {
-        ui.add_space(6.0);
-        let size = Vec2::splat(128.0 * MIRROR_SCALE);
-        let mirror = match &self.screen {
-            Some(t) => ui.add(egui::Image::new(t).fit_to_exact_size(size).sense(egui::Sense::click())),
-            None => {
-                let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
-                ui.painter().rect_filled(rect, 6.0, Color32::from_gray(24));
-                ui.painter().text(
-                    rect.center(),
-                    egui::Align2::CENTER_CENTER,
-                    if self.conn.is_some() { "waiting for the screen…" } else { "no device" },
-                    egui::FontId::proportional(16.0),
-                    Color32::GRAY,
-                );
-                resp
+        ui.add_space(10.0);
+        widgets::section(ui, "Device", |ui| {
+            if widgets::secondary(ui, self.conn.is_some(), "Update firmware").clicked() {
+                self.confirm_bootloader = true;
             }
-        };
+        });
+        let waiting = if self.conn.is_some() { "waiting for screen" } else { "no device" };
+        let mirror = widgets::mirror(ui, self.screen.as_ref(), MIRROR_SCALE, waiting);
         if mirror.clicked() {
             self.keyboard_control = true;
         }
 
-        ui.add_space(8.0);
-        let mut held = 0u16;
-        let mut pad_button = |ui: &mut egui::Ui, label: &str, bit: u16, w: f32| {
-            let b = egui::Button::new(RichText::new(label).size(16.0)).min_size(Vec2::new(w, 34.0));
-            let r = ui.add(b);
-            if r.is_pointer_button_down_on() {
-                held |= bit;
-            }
-        };
-        ui.horizontal(|ui| {
-            pad_button(ui, "L", btn::LB, 70.0);
-            ui.add_space(128.0 * MIRROR_SCALE - 2.0 * 70.0 - 20.0);
-            pad_button(ui, "R", btn::RB, 70.0);
-        });
-        ui.horizontal(|ui| {
-            egui::Grid::new("dpad").spacing([2.0, 2.0]).show(ui, |ui| {
-                ui.label("");
-                pad_button(ui, "⏶", btn::UP, 40.0);
-                ui.label("");
-                ui.end_row();
-                pad_button(ui, "⏴", btn::LEFT, 40.0);
-                ui.label("");
-                pad_button(ui, "⏵", btn::RIGHT, 40.0);
-                ui.end_row();
-                ui.label("");
-                pad_button(ui, "⏷", btn::DOWN, 40.0);
-                ui.label("");
-                ui.end_row();
-            });
-            ui.add_space(24.0);
-            ui.vertical(|ui| {
-                ui.add_space(30.0);
-                pad_button(ui, "Menu", btn::MENU, 64.0);
-            });
-            ui.add_space(24.0);
-            ui.vertical(|ui| {
-                pad_button(ui, "A", btn::A, 48.0);
-                pad_button(ui, "B", btn::B, 48.0);
-            });
-        });
-
-        ui.add_space(6.0);
-        ui.checkbox(&mut self.keyboard_control, "Control with the keyboard")
-            .on_hover_text("Arrows = D-pad, Z = A, X = B, Q / W = L / R, Enter = Menu (while no text field is focused)");
-        ui.label(
-            RichText::new("Remote presses navigate menus; firing a macro needs a real press of A on the Thumby.")
-                .small()
-                .weak(),
-        );
-
         // Keyboard control, unless typing into a field or recording.
         let ctx = ui.ctx().clone();
+        let mut keys = 0u16;
         if self.keyboard_control && !self.recording && !ctx.egui_wants_keyboard_input() {
             ctx.input(|i| {
                 for (key, bit) in [
@@ -349,11 +282,19 @@ impl Studio {
                     (Key::Enter, btn::MENU),
                 ] {
                     if i.key_down(key) {
-                        held |= bit;
+                        keys |= bit;
                     }
                 }
             });
         }
+        ui.add_space(14.0);
+        let pointer = widgets::controller(ui, self.sent_mask);
+        ui.label(
+            RichText::new("Remote presses move through menus. Firing a macro takes a real press of A on the Thumby.")
+                .small()
+                .color(TEXT_DIM),
+        );
+        let held = pointer | keys;
         if held != self.sent_mask {
             self.sent_mask = held;
             let _ = self.tx.send(Cmd::Buttons(held));
@@ -364,38 +305,75 @@ impl Studio {
     }
 
     fn macro_list(&mut self, ui: &mut egui::Ui) {
+        ui.add_space(10.0);
+        let count = format!("Macros {}/{MAX_MACROS}", self.macros.len());
+        widgets::section(ui, &count, |_| {});
         ui.horizontal(|ui| {
-            ui.strong(format!("Macros ({}/{MAX_MACROS})", self.macros.len()));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.add_enabled(self.macros.len() < MAX_MACROS, egui::Button::new("＋ New")).clicked() {
-                    self.macros.push(EditMacro { name: format!("Macro {}", self.macros.len() + 1), steps: vec![] });
-                    self.selected = self.macros.len() - 1;
-                    self.dirty = true;
+            let connected = self.conn.is_some();
+            let valid = self.compiled().is_ok() && !self.macros.is_empty();
+            if widgets::primary(ui, connected && valid, "Push").on_hover_text("Send these macros to the Thumbpad").clicked() {
+                self.push();
+            }
+            if widgets::secondary(ui, connected, "Pull").on_hover_text("Load the Thumbpad's macros").clicked() {
+                let _ = self.tx.send(Cmd::Pull);
+            }
+            ui.menu_button(px("File", 14.0), |ui| {
+                if ui.button("Open…").clicked() {
+                    ui.close();
+                    self.open();
+                }
+                if ui.button("Save").clicked() {
+                    ui.close();
+                    self.save(false);
+                }
+                if ui.button("Save as…").clicked() {
+                    ui.close();
+                    self.save(true);
                 }
             });
         });
-        ui.separator();
-        egui::ScrollArea::vertical().id_salt("macro-list").show(ui, |ui| {
+        ui.add_space(8.0);
+
+        egui::ScrollArea::vertical().id_salt("macro-list").auto_shrink([false, false]).max_height(ui.available_height() - 44.0).show(ui, |ui| {
             let mut action: Option<(usize, i32)> = None; // (index, -1 up / +1 down / 0 delete)
             for i in 0..self.macros.len() {
-                let ok = self.macros[i].steps.iter().all(|s| parse_step(s).is_ok()) && !self.macros[i].name.trim().is_empty();
-                ui.horizontal(|ui| {
-                    let label = if ok { RichText::new(&self.macros[i].name) } else { RichText::new(format!("⚠ {}", self.macros[i].name)).color(Color32::from_rgb(255, 159, 67)) };
-                    if ui.selectable_label(self.selected == i, label).clicked() {
-                        self.selected = i;
-                    }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.small_button("🗑").on_hover_text("Delete").clicked() {
-                            action = Some((i, 0));
-                        }
-                        if ui.small_button("⏷").on_hover_text("Move down").clicked() {
-                            action = Some((i, 1));
-                        }
-                        if ui.small_button("⏶").on_hover_text("Move up").clicked() {
-                            action = Some((i, -1));
-                        }
-                    });
-                });
+                let m = &self.macros[i];
+                let ok = m.steps.iter().all(|s| parse_step(s).is_ok()) && !m.name.trim().is_empty();
+                let selected = self.selected == i;
+                let row = egui::Frame::new()
+                    .fill(if selected { ACCENT } else { Color32::TRANSPARENT })
+                    .corner_radius(CornerRadius::same(RADIUS))
+                    .inner_margin(egui::Margin::symmetric(8, 4))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            let color = if selected { ON_ACCENT } else if ok { TEXT } else { ACCENT_2 };
+                            let name = if ok { m.name.clone() } else { format!("⚠ {}", m.name) };
+                            ui.label(mono(name, 15.0).color(color));
+                            if selected {
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    let icon = |t: &str| RichText::new(t).color(ON_ACCENT);
+                                    if ui.add(egui::Button::new(icon("🗑")).frame(false)).on_hover_text("Delete").clicked() {
+                                        action = Some((i, 0));
+                                    }
+                                    if ui.add(egui::Button::new(icon("⏷")).frame(false)).on_hover_text("Move down").clicked() {
+                                        action = Some((i, 1));
+                                    }
+                                    if ui.add(egui::Button::new(icon("⏶")).frame(false)).on_hover_text("Move up").clicked() {
+                                        action = Some((i, -1));
+                                    }
+                                });
+                            }
+                        });
+                    })
+                    .response;
+                let click = ui.interact(row.rect, ui.scope_id().with(("row", i)), egui::Sense::click());
+                if click.hovered() && !selected {
+                    ui.painter().rect_filled(row.rect, CornerRadius::same(RADIUS), SURFACE.gamma_multiply(0.6));
+                }
+                if click.clicked() {
+                    self.selected = i;
+                }
             }
             if let Some((i, a)) = action {
                 match a {
@@ -416,75 +394,107 @@ impl Studio {
                 self.dirty = true;
             }
         });
+        ui.add_space(6.0);
+        if widgets::secondary(ui, self.macros.len() < MAX_MACROS, "+ New macro").clicked() {
+            self.macros.push(EditMacro { name: format!("Macro {}", self.macros.len() + 1), steps: vec![] });
+            self.selected = self.macros.len() - 1;
+            self.dirty = true;
+        }
     }
 
     fn macro_editor(&mut self, ui: &mut egui::Ui) {
+        ui.add_space(10.0);
+        widgets::section(ui, "Editor", |_| {});
         let Some(m) = self.macros.get_mut(self.selected) else {
-            ui.centered_and_justified(|ui| ui.label("No macro selected. Pull from the device, open a file, or add one."));
+            ui.add_space(40.0);
+            ui.vertical_centered(|ui| {
+                ui.label(px("No macro selected", 16.0).color(TEXT_DIM));
+                ui.label(RichText::new("Pull from the device, open a file, or add a new macro.").color(TEXT_DIM));
+            });
             return;
         };
         let mut changed = false;
         ui.horizontal(|ui| {
-            ui.label("Name");
-            changed |= ui.add(egui::TextEdit::singleline(&mut m.name).char_limit(MAX_NAME).desired_width(260.0)).changed();
-            ui.label(RichText::new(format!("{}/{MAX_NAME}", m.name.len())).weak());
+            changed |= ui
+                .add(
+                    egui::TextEdit::singleline(&mut m.name)
+                        .char_limit(MAX_NAME)
+                        .font(egui::FontId::monospace(18.0))
+                        .desired_width((ui.available_width() - 60.0).max(160.0))
+                        .margin(egui::Margin::symmetric(8, 6)),
+                )
+                .changed();
+            ui.label(mono(format!("{}/{MAX_NAME}", m.name.len()), 13.0).color(TEXT_DIM));
         });
-        ui.add_space(4.0);
+        ui.add_space(8.0);
 
-        ui.horizontal(|ui| {
-            let rec = if self.recording { RichText::new("⏹ Stop recording").color(Color32::from_rgb(255, 90, 90)) } else { RichText::new("⏺ Record keys") };
-            if ui.button(rec).clicked() {
+        ui.horizontal_wrapped(|ui| {
+            let rec = if self.recording {
+                egui::Button::new(px_bold("● Stop", 14.0).color(ON_ACCENT)).fill(ACCENT_2)
+            } else {
+                egui::Button::new(px("● Record", 14.0).color(ACCENT_2))
+            };
+            if ui.add(rec).clicked() {
                 self.recording = !self.recording;
                 self.last_key = None;
                 ui.ctx().memory_mut(|mem| mem.stop_text_input());
             }
-            ui.checkbox(&mut self.record_waits, "record pauses as waits");
-            if ui.button("📋 Paste text…").clicked() {
+            if widgets::secondary(ui, true, "Paste text").clicked() {
                 self.paste_open = true;
             }
-            if ui.button("＋ Step").clicked() && m.steps.len() < MAX_STEPS {
+            if widgets::secondary(ui, m.steps.len() < MAX_STEPS, "+ Step").clicked() {
                 m.steps.push(String::new());
                 changed = true;
             }
+            ui.checkbox(&mut self.record_waits, RichText::new("record pauses").color(TEXT_DIM));
         });
         if self.recording {
-            ui.label(
-                RichText::new("Recording: press keys and chords. Shortcuts the OS keeps for itself (⌘Space, ⌘Tab, ⌘Q) never reach the app; type those as steps instead.")
-                    .color(Color32::from_rgb(255, 159, 67)),
-            );
+            ui.add_space(4.0);
+            egui::Frame::new()
+                .fill(ACCENT_2.gamma_multiply(0.15))
+                .corner_radius(CornerRadius::same(RADIUS))
+                .inner_margin(egui::Margin::symmetric(10, 6))
+                .show(ui, |ui| {
+                    ui.label(
+                        RichText::new("Recording: press keys and chords. Shortcuts macOS keeps for itself (⌘Space, ⌘Tab, ⌘Q) never reach the app; type those as steps.")
+                            .color(ACCENT_2),
+                    );
+                });
         }
-        ui.separator();
+        ui.add_space(8.0);
 
-        egui::ScrollArea::vertical().id_salt("steps").show(ui, |ui| {
+        egui::ScrollArea::vertical().id_salt("steps").auto_shrink([false, false]).show(ui, |ui| {
             let mut remove = None;
             let mut swap = None;
             let n = m.steps.len();
             for (i, step) in m.steps.iter_mut().enumerate() {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(format!("{:>2}", i + 1)).monospace().weak());
+                    ui.label(mono(format!("{:>2}", i + 1), 14.0).color(TEXT_DIM));
                     let err = parse_step(step).err();
-                    let edit = egui::TextEdit::singleline(step)
-                        .font(egui::TextStyle::Monospace)
-                        // Leave room for the status mark and the three row buttons.
-                        .desired_width((ui.available_width() - 120.0).max(160.0))
-                        .hint_text("cmd+shift+4 · wait 400 · type Hello");
-                    let resp = ui.add(edit);
+                    let resp = ui.add(
+                        egui::TextEdit::singleline(step)
+                            .font(egui::FontId::monospace(15.0))
+                            .margin(egui::Margin::symmetric(8, 5))
+                            .desired_width((ui.available_width() - 110.0).max(160.0))
+                            .hint_text("cmd+shift+4 · wait 400 · type Hello"),
+                    );
                     changed |= resp.changed();
                     match err {
                         Some(e) if !step.is_empty() => {
-                            ui.label(RichText::new("⚠").color(Color32::from_rgb(255, 159, 67))).on_hover_text(e);
+                            ui.label(RichText::new("⚠").color(ACCENT_2).size(16.0)).on_hover_text(e);
                         }
                         _ => {
-                            ui.label(RichText::new("✓").color(Color32::from_rgb(61, 214, 181)));
+                            ui.label(RichText::new("✓").color(ACCENT).size(16.0));
                         }
                     }
-                    if ui.small_button("⏶").clicked() && i > 0 {
+                    let icon = |t: &str| RichText::new(t).color(TEXT_DIM);
+                    if ui.add(egui::Button::new(icon("⏶")).frame(false)).clicked() && i > 0 {
                         swap = Some((i, i - 1));
                     }
-                    if ui.small_button("⏷").clicked() && i + 1 < n {
+                    if ui.add(egui::Button::new(icon("⏷")).frame(false)).clicked() && i + 1 < n {
                         swap = Some((i, i + 1));
                     }
-                    if ui.small_button("🗑").clicked() {
+                    if ui.add(egui::Button::new(icon("🗑")).frame(false)).clicked() {
                         remove = Some(i);
                     }
                 });
@@ -498,12 +508,49 @@ impl Studio {
                 changed = true;
             }
             if m.steps.is_empty() {
-                ui.label(RichText::new("No steps yet: record keys, paste text, or add a step.").weak());
+                ui.add_space(12.0);
+                ui.label(RichText::new("No steps yet: record keys, paste text, or add a step.").color(TEXT_DIM));
             }
         });
         if changed {
             self.dirty = true;
         }
+    }
+
+    fn footer(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.add_space(4.0);
+            let label = if self.keyboard_control { "Keys on" } else { "Keys off" };
+            let chip = egui::Button::new(px_bold(label, 12.0).color(if self.keyboard_control { ON_ACCENT } else { TEXT_DIM }))
+                .fill(if self.keyboard_control { ACCENT } else { SURFACE });
+            if ui.add(chip).on_hover_text("Drive the Thumbpad with the keyboard (when no text field is focused)").clicked() {
+                self.keyboard_control = !self.keyboard_control;
+            }
+            ui.add_space(6.0);
+            if self.keyboard_control {
+                widgets::hint(ui, "←↑↓→", "pad");
+                widgets::hint(ui, "Z", "A");
+                widgets::hint(ui, "X", "B");
+                widgets::hint(ui, "Q W", "L R");
+                widgets::hint(ui, "⏎", "menu");
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.add_space(4.0);
+                match self.compiled() {
+                    Ok(c) => {
+                        let bytes = to_set(&c).map(|b| b.len()).unwrap_or(0);
+                        ui.label(mono(format!("{bytes}/{} B", thumbpad_format::MAX_SET), 12.0).color(TEXT_DIM));
+                        widgets::badge(ui, "Valid", ACCENT);
+                    }
+                    Err(e) => {
+                        ui.label(RichText::new(e).color(ACCENT_2).small());
+                        widgets::badge(ui, "Fix", ACCENT_2);
+                    }
+                }
+                ui.separator();
+                ui.label(RichText::new(&self.status).color(TEXT_DIM));
+            });
+        });
     }
 
     fn record(&mut self, ctx: &egui::Context) {
@@ -629,35 +676,35 @@ impl eframe::App for Studio {
         );
         ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
 
-        egui::Panel::top("toolbar").show(ui, |ui| {
-            ui.add_space(4.0);
-            self.toolbar(ui);
-            ui.add_space(4.0);
-        });
-        egui::Panel::bottom("status").show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(&self.status);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| match self.compiled() {
-                    Ok(c) => {
-                        let bytes = to_set(&c).map(|b| b.len()).unwrap_or(0);
-                        ui.label(RichText::new(format!("✓ valid · {bytes} / {} bytes", thumbpad_format::MAX_SET)).weak());
-                    }
-                    Err(e) => {
-                        ui.label(RichText::new(format!("⚠ {e}")).color(Color32::from_rgb(255, 159, 67)));
-                    }
-                });
-            });
-        });
+        let bar = |fill| egui::Frame::new().fill(fill).inner_margin(egui::Margin::symmetric(12, 8));
+        let header = egui::Panel::top("header").frame(bar(HEADER)).show(ui, |ui| self.header(ui));
+        // The device's teal rule under the header.
+        let r = header.response.rect;
+        ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("header-rule")))
+            .hline(r.x_range(), r.bottom(), egui::Stroke::new(2.0, ACCENT));
+        egui::Panel::bottom("footer").frame(bar(HEADER)).show(ui, |ui| self.footer(ui));
         egui::Panel::left("device")
             .resizable(false)
-            .exact_size(128.0 * MIRROR_SCALE + 24.0)
+            .exact_size(128.0 * MIRROR_SCALE + 20.0 + 32.0)
+            .frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin::symmetric(16, 4)))
             .show(ui, |ui| self.device_panel(ui));
         egui::Panel::left("macros")
             .resizable(true)
-            .default_size(250.0)
+            .default_size(280.0)
+            .frame(egui::Frame::new().fill(HEADER).inner_margin(egui::Margin::symmetric(12, 4)))
             .show(ui, |ui| self.macro_list(ui));
-        egui::CentralPanel::default().show(ui, |ui| self.macro_editor(ui));
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin::symmetric(16, 4)))
+            .show(ui, |ui| self.macro_editor(ui));
 
+        if let Some((title, text, at)) = &self.toast {
+            if at.elapsed() < TOAST_FOR {
+                widgets::toast(&ctx, title, text);
+                ctx.request_repaint_after(Duration::from_millis(200));
+            } else {
+                self.toast = None;
+            }
+        }
         self.paste_window(&ctx);
         self.bootloader_window(&ctx);
     }
