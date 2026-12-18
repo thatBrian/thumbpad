@@ -3537,10 +3537,12 @@ dependencies = [
  "eframe",
  "egui",
  "egui_kittest",
+ "embedded-graphics",
  "resvg",
  "thumbpad-format",
  "thumbpad-link",
  "thumbpad-macrofile",
+ "thumbpad-ui",
 ]
 
 [[package]]

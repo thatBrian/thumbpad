@@ -449,3 +449,115 @@ fn real_thumbpad() {
     push(&mut r);
     assert_eq!(r.draft(), original);
 }
+
+/// Pictures for the README: `scripts/readme-shots.sh`.
+#[test]
+#[ignore = "writes the README pictures"]
+fn readme_shots() {
+    use embedded_graphics::framebuffer::{buffer_size, Framebuffer};
+    use embedded_graphics::pixelcolor::{raw::BigEndian, raw::RawU16, Rgb565};
+    use thumbpad_ui::{draw, Buttons, Library, Screen};
+
+    const CONFIG: &str = r#"
+        [gamepad]
+        l = "hold cmd+z"
+        r = "macro Screenshot area"
+        [[folder]]
+        name = "Mac"
+        color = "orange"
+        [[folder]]
+        name = "Dev"
+        color = "green"
+        [[folder]]
+        name = "Meetings"
+        color = "purple"
+        [[macro]]
+        name = "Open Terminal"
+        folder = "Dev"
+        steps = ["cmd+space", "wait 400", "type Terminal", "wait 300", "enter"]
+        [[macro]]
+        name = "git status"
+        folder = "Dev"
+        steps = ["type git status", "enter"]
+        [[macro]]
+        name = "Run tests"
+        folder = "Dev"
+        steps = ["type cargo test", "enter"]
+        [[macro]]
+        name = "Screenshot area"
+        folder = "Mac"
+        steps = ["cmd+shift+4"]
+        [[macro]]
+        name = "Mission Control"
+        folder = "Mac"
+        steps = ["ctrl+up"]
+        [[macro]]
+        name = "Lock screen"
+        folder = "Mac"
+        steps = ["ctrl+cmd+q"]
+        [[macro]]
+        name = "Mute"
+        folder = "Meetings"
+        steps = ["cmd+shift+a"]
+        [[macro]]
+        name = "Paste plain text"
+        steps = ["cmd+alt+shift+v"]
+    "#;
+    let config = from_toml(CONFIG).unwrap();
+    let frame = |s: Screen| {
+        let mut fb = Framebuffer::<Rgb565, RawU16, BigEndian, 128, 128, { buffer_size::<Rgb565>(128, 128) }>::new();
+        draw(&s, &mut fb).unwrap();
+        Ev::Frame(Box::new(*fb.data()))
+    };
+    let names: Vec<&str> = config.macros.iter().map(|m| m.name.as_str()).collect();
+    let folder_of: Vec<u8> = config.macros.iter().map(|m| m.folder.unwrap_or(0xFF)).collect();
+    let folders: Vec<&str> = config.folders.iter().map(|f| f.name.as_str()).collect();
+    let lib = Library { names: &names, folder_of: &folder_of, folders: &folders };
+
+    let (tx, cmds) = channel();
+    let (dev, rx) = channel();
+    let h = Harness::builder()
+        .with_size([1180.0 + 16.0, 760.0 + 16.0])
+        .with_pixels_per_point(2.0)
+        .with_step_dt(1.0 / 25.0)
+        .with_max_steps(8)
+        .build_ui_state(|ui, s: &mut Studio| s.frame(ui), Studio::new(tx, rx));
+    let mut r = Rig { h, dev, cmds };
+    let settle = |r: &mut Rig| (0..30).for_each(|_| r.h.step());
+    r.step();
+    r.shot("connect");
+
+    r.plug(&config);
+    for a in [Activity::Page(2), Activity::Press(btn::DOWN), Activity::Press(btn::A), Activity::Folder(1), Activity::Select(0), Activity::Run { index: 0, sent: false }] {
+        r.dev.send(Ev::Activity(a)).unwrap();
+    }
+    r.dev.send(frame(Screen::MacroList { lib, folder: Some(1), selected: 0, toast: None })).unwrap();
+    r.dev.send(Ev::Activity(Activity::Held(btn::A))).unwrap();
+    settle(&mut r);
+    r.shot("preview");
+
+    r.dev.send(Ev::Activity(Activity::Held(0))).unwrap();
+    settle(&mut r);
+    r.shot("slide-000");
+    r.dev.send(frame(Screen::Gamepad { buttons: Buttons::default(), usb_connected: true })).unwrap();
+    r.h.state_mut().tab = Tab::Gamepad;
+    for i in 1..=14 {
+        r.h.step();
+        r.shot(&format!("slide-{i:03}"));
+    }
+    settle(&mut r);
+    r.h.get_by_label("R sends Mac / Screenshot area").click();
+    settle(&mut r);
+    r.h.remove_cursor();
+    settle(&mut r);
+    r.shot("gamepad");
+    r.h.key_press(Key::Escape);
+    settle(&mut r);
+
+    r.tab("Macros");
+    r.click("Folder Dev");
+    r.click("Macro Open Terminal");
+    r.h.remove_cursor();
+    settle(&mut r);
+    r.shot("macros");
+}
