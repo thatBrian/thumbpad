@@ -4,3 +4,4 @@ thumby-backup/
 stock-firmware/
 *.uf2
 firmware/target/
+builds/

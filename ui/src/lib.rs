@@ -16,6 +16,13 @@ use embedded_graphics::{
     text::{Alignment, Baseline, Text, TextStyleBuilder},
 };
 
+/// Build version shown on the mode picker: the git commit, set by
+/// `scripts/build.sh` through `THUMBPAD_VERSION`; "dev" in the simulator.
+pub const VERSION: &str = match option_env!("THUMBPAD_VERSION") {
+    Some(v) => v,
+    None => "dev",
+};
+
 pub const WIDTH: u32 = 128;
 pub const HEIGHT: u32 = 128;
 
@@ -243,6 +250,13 @@ fn footer<D: DrawTarget<Color = Rgb565>>(d: &mut D, hints: &[(&str, &str)]) -> R
 
 fn mode_picker<D: DrawTarget<Color = Rgb565>>(d: &mut D, selected: Mode) -> Result<(), D::Error> {
     header(d, "THUMBPAD", None)?;
+    text(
+        d,
+        VERSION,
+        Point::new(WIDTH as i32 - 4, 8),
+        MonoTextStyle::new(&FONT_5X8, TEXT_DIM),
+        Alignment::Right,
+    )?;
     text(
         d,
         "Choose a mode",
