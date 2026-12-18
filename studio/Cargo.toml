@@ -20,3 +20,5 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 
 [dev-dependencies]
 egui_kittest = { version = "0.38", features = ["wgpu"] }
+thumbpad-ui = { path = "../ui" }
+embedded-graphics = "0.8"
