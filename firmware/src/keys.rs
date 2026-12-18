@@ -78,19 +78,11 @@ pub fn ascii(c: u8) -> Option<(u8, u8)> {
     })
 }
 
-#[derive(Clone, Copy)]
-pub enum Step {
-    /// Press a chord (modifiers + one key), then release it.
-    Keys(u8, u8),
-    /// Type text on a US layout.
-    Text(&'static str),
-    /// Pause, e.g. for an app to open.
-    Wait(u32),
-}
+pub use thumbpad_format::Step;
 
 pub struct Macro {
     pub name: &'static str,
-    pub steps: &'static [Step],
+    pub steps: &'static [Step<'static>],
 }
 
 use key::*;
@@ -113,13 +105,3 @@ pub const MACROS: &[Macro] = &[
     Macro { name: "Type hello", steps: &[Text("Hello from Thumbpad!")] },
     Macro { name: "Escape", steps: &[Keys(0, ESC)] },
 ];
-
-pub const fn names() -> [&'static str; MACROS.len()] {
-    let mut out = [""; MACROS.len()];
-    let mut i = 0;
-    while i < MACROS.len() {
-        out[i] = MACROS[i].name;
-        i += 1;
-    }
-    out
-}

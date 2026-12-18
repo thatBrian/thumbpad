@@ -1,0 +1,51 @@
+# Thumbpad macros. Edit, then: thumbpad push macros.toml
+#
+# Each step is one of:
+#   "cmd+shift+4"   a chord: cmd/ctrl/alt(opt)/shift joined by +, then a key
+#   "enter"         one key: letters, digits, punctuation, enter, esc, tab,
+#                   space, backspace, delete, up/down/left/right, home, end,
+#                   pageup, pagedown, f1-f24
+#   "wait 400"      pause, in milliseconds
+#   "type Hello"    type the rest of the line (US layout, plain ASCII)
+#
+# Limits: 64 macros, names up to 24 characters, 64 steps per macro.
+
+[[macro]]
+name = "Screenshot area"
+steps = ["cmd+shift+4"]
+
+[[macro]]
+name = "Spotlight"
+steps = ["cmd+space"]
+
+[[macro]]
+name = "Open Terminal"
+steps = ["cmd+space", "wait 400", "type Terminal", "wait 300", "enter"]
+
+[[macro]]
+name = "Mission Control"
+steps = ["ctrl+up"]
+
+[[macro]]
+name = "Copy"
+steps = ["cmd+c"]
+
+[[macro]]
+name = "Paste"
+steps = ["cmd+v"]
+
+[[macro]]
+name = "Paste plain text"
+steps = ["cmd+alt+shift+v"]
+
+[[macro]]
+name = "Lock screen"
+steps = ["ctrl+cmd+q"]
+
+[[macro]]
+name = "Type hello"
+steps = ["type Hello from Thumbpad!"]
+
+[[macro]]
+name = "Escape"
+steps = ["esc"]

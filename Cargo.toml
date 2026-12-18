@@ -1,4 +1,4 @@
 [workspace]
 resolver = "2"
-members = ["ui", "sim"]
+members = ["ui", "sim", "format", "cli"]
 exclude = ["firmware"]

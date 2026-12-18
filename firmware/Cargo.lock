@@ -1414,8 +1414,13 @@ dependencies = [
  "embedded-graphics",
  "panic-halt",
  "static_cell",
+ "thumbpad-format",
  "thumbpad-ui",
 ]
+
+[[package]]
+name = "thumbpad-format"
+version = "0.1.0"
 
 [[package]]
 name = "thumbpad-ui"

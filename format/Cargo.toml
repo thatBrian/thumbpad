@@ -1,0 +1,9 @@
+[package]
+name = "thumbpad-format"
+version = "0.1.0"
+edition = "2021"
+description = "Binary macro-set format shared by the Thumbpad firmware (decode, no_std, no alloc) and the thumbpad CLI (encode + shortcut parsing)"
+
+[features]
+default = []
+alloc = []

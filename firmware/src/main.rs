@@ -9,7 +9,7 @@
 use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use embassy_executor::Spawner;
-use embassy_futures::join::join3;
+use embassy_futures::join::join4;
 use embassy_rp::gpio::{Input, Level, Output, Pull};
 use embassy_rp::peripherals::{DMA_CH0, USB};
 use embassy_rp::spi::{self, Spi};
@@ -17,6 +17,7 @@ use embassy_rp::{bind_interrupts, dma, usb, Peri};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
 use embassy_time::{with_timeout, Duration, Instant, Timer};
+use embassy_usb::class::cdc_acm::{CdcAcmClass, State as CdcState};
 use embassy_usb::class::hid::{
     Config as HidConfig, HidBootProtocol, HidSubclass, HidWriter, State,
 };
@@ -32,6 +33,8 @@ use thumbpad_ui::{Buttons, Screen};
 mod keys;
 mod lcd;
 mod report;
+mod serial;
+mod store;
 
 bind_interrupts!(struct Irqs {
     USBCTRL_IRQ => usb::InterruptHandler<USB>;
@@ -56,7 +59,25 @@ static EDGE_TEST: AtomicBool = AtomicBool::new(false);
 static COMBO_PCT: AtomicU8 = AtomicU8::new(0);
 const COMBO_MS: u64 = 2000;
 const COMBO_SHOW_MS: u64 = 300;
-static NAMES: [&str; keys::MACROS.len()] = keys::names();
+static NAMES: StaticCell<[&'static str; thumbpad_format::MAX_MACROS]> = StaticCell::new();
+static RX_BUF: StaticCell<[u8; thumbpad_format::MAX_SET]> = StaticCell::new();
+
+/// The macros the device runs: the set pushed with `thumbpad push`, or the
+/// built-ins when flash holds none.
+#[derive(Clone, Copy)]
+enum Macros {
+    Builtin,
+    Stored(thumbpad_format::Set<'static>),
+}
+
+impl Macros {
+    fn len(&self) -> usize {
+        match self {
+            Macros::Builtin => keys::MACROS.len(),
+            Macros::Stored(set) => set.len(),
+        }
+    }
+}
 
 /// The nine buttons. Pin numbers are facts read from TinyCircuits' engine
 /// (`engine_io_rp3.h`); every button is active-low with the internal pull-up.
@@ -119,9 +140,12 @@ async fn tap<'d, D: embassy_usb::driver::Driver<'d>>(kb: &mut HidWriter<'d, D, 8
     send(kb, &[0; 8]).await;
 }
 
-async fn run_macro<'d, D: embassy_usb::driver::Driver<'d>>(kb: &mut HidWriter<'d, D, 8>, m: &keys::Macro) {
-    for step in m.steps {
-        match *step {
+async fn run_macro<'d, 's, D: embassy_usb::driver::Driver<'d>>(
+    kb: &mut HidWriter<'d, D, 8>,
+    steps: impl Iterator<Item = keys::Step<'s>>,
+) {
+    for step in steps {
+        match step {
             keys::Step::Keys(mods, key) => tap(kb, mods, key).await,
             keys::Step::Text(text) => {
                 for &c in text.as_bytes() {
@@ -185,6 +209,11 @@ async fn main(_spawner: Spawner) {
     config.serial_number = Some("thumbpad-1");
     config.max_power = 100;
     config.max_packet_size_0 = 64;
+    // Composite with a CDC function: use interface association descriptors.
+    config.device_class = 0xEF;
+    config.device_sub_class = 0x02;
+    config.device_protocol = 0x01;
+    config.composite_with_iads = true;
 
     let mut config_desc = [0; 256];
     let mut bos_desc = [0; 256];
@@ -192,6 +221,7 @@ async fn main(_spawner: Spawner) {
     let mut control_buf = [0; 64];
     let mut pad_state = State::new();
     let mut kb_state = State::new();
+    let mut cdc_state = CdcState::new();
     let mut events = UsbEvents;
 
     let mut builder = Builder::new(
@@ -207,7 +237,22 @@ async fn main(_spawner: Spawner) {
         HidWriter::<_, 8>::new(&mut builder, &mut pad_state, hid_config(report::GAMEPAD_DESCRIPTOR, 8));
     let mut kb_hid =
         HidWriter::<_, 8>::new(&mut builder, &mut kb_state, hid_config(keys::KEYBOARD_DESCRIPTOR, 8));
+    let cdc = CdcAcmClass::new(&mut builder, &mut cdc_state, 64);
     let mut usb = builder.build();
+
+    let macros = match store::load() {
+        Some(set) => Macros::Stored(set),
+        None => Macros::Builtin,
+    };
+    let names = NAMES.init([""; thumbpad_format::MAX_MACROS]);
+    match macros {
+        Macros::Builtin => keys::MACROS.iter().zip(names.iter_mut()).for_each(|(m, n)| *n = m.name),
+        Macros::Stored(set) => set.iter().zip(names.iter_mut()).for_each(|(m, n)| *n = m.name),
+    }
+    let names: &'static [&'static str] = &names[..macros.len()];
+    let mut flash = store::DevFlash::new_blocking(p.FLASH);
+    let mut watchdog = embassy_rp::watchdog::Watchdog::new(p.WATCHDOG);
+    let rx_buf = RX_BUF.init([0; thumbpad_format::MAX_SET]);
 
     let input = async {
         let mut app = App::new();
@@ -217,7 +262,7 @@ async fn main(_spawner: Spawner) {
 
         if pad.read().b {
             EDGE_TEST.store(true, Ordering::Relaxed);
-            SCREEN.signal(app.screen(&NAMES, false));
+            SCREEN.signal(app.screen(names, false));
             while !pad.read().a {
                 Timer::after_millis(5).await;
             }
@@ -239,7 +284,7 @@ async fn main(_spawner: Spawner) {
                     let pct = (held * 100 / COMBO_MS).clamp(1, 100) as u8;
                     if pct != COMBO_PCT.load(Ordering::Relaxed) {
                         COMBO_PCT.store(pct, Ordering::Relaxed);
-                        SCREEN.signal(app.screen(&NAMES, false));
+                        SCREEN.signal(app.screen(names, false));
                     }
                 }
                 if held >= COMBO_MS {
@@ -252,7 +297,7 @@ async fn main(_spawner: Spawner) {
             } else if combo_since.take().is_some() && COMBO_PCT.swap(0, Ordering::Relaxed) != 0 {
                 last_screen = None; // redraw the normal screen
             }
-            let effect = app.update(b, now, keys::MACROS.len());
+            let effect = app.update(b, now, macros.len());
 
             let shown = if app.gamepad_live() { b } else { Buttons::default() };
             let rep = report::encode(&shown);
@@ -260,14 +305,21 @@ async fn main(_spawner: Spawner) {
                 last_report = Some(rep);
             }
 
-            let screen = app.screen(&NAMES, CONFIGURED.load(Ordering::Relaxed));
+            let screen = app.screen(names, CONFIGURED.load(Ordering::Relaxed));
             if last_screen != Some(screen) {
                 SCREEN.signal(screen);
                 last_screen = Some(screen);
             }
 
             if let Effect::RunMacro(i) = effect {
-                run_macro(&mut kb_hid, &keys::MACROS[i]).await;
+                match macros {
+                    Macros::Builtin => run_macro(&mut kb_hid, keys::MACROS[i].steps.iter().copied()).await,
+                    Macros::Stored(set) => {
+                        if let Some(m) = set.get(i) {
+                            run_macro(&mut kb_hid, m.steps()).await;
+                        }
+                    }
+                }
             }
             Timer::after_millis(1).await;
         }
@@ -294,5 +346,7 @@ async fn main(_spawner: Spawner) {
         }
     };
 
-    join3(usb.run(), input, render).await;
+    let serial = serial::run(cdc, rx_buf, &mut flash, &mut watchdog, macros);
+
+    join4(usb.run(), input, render, serial).await;
 }

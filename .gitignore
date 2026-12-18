@@ -5,3 +5,4 @@ stock-firmware/
 *.uf2
 firmware/target/
 builds/
+bin/

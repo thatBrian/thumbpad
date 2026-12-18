@@ -19,6 +19,7 @@ cortex-m = "0.7"
 cortex-m-rt = "0.7"
 panic-halt = "1"
 thumbpad-ui = { path = "../ui" }
+thumbpad-format = { path = "../format" }
 
 [profile.release]
 opt-level = "s"
