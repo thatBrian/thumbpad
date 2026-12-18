@@ -1,0 +1,5 @@
+[package]
+name = "thumbpad-proto"
+version = "0.1.0"
+edition = "2021"
+description = "Wire protocol between the Thumbpad and the desktop (framing, CRC, message kinds, screen RLE); no_std, no alloc"

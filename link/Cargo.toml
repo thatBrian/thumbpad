@@ -1,0 +1,10 @@
+[package]
+name = "thumbpad-link"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Host side of the Thumbpad protocol: find, connect, request, stream"
+
+[dependencies]
+thumbpad-proto = { path = "../proto" }
+serialport = { version = "4", default-features = false }

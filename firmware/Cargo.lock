@@ -1415,11 +1415,16 @@ dependencies = [
  "panic-halt",
  "static_cell",
  "thumbpad-format",
+ "thumbpad-proto",
  "thumbpad-ui",
 ]
 
 [[package]]
 name = "thumbpad-format"
+version = "0.1.0"
+
+[[package]]
+name = "thumbpad-proto"
 version = "0.1.0"
 
 [[package]]

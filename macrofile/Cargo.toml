@@ -1,0 +1,11 @@
+[package]
+name = "thumbpad-macrofile"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "macros.toml <-> macro set, shared by the CLI and Studio"
+
+[dependencies]
+thumbpad-format = { path = "../format", features = ["alloc"] }
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"

@@ -10,6 +10,6 @@ path = "src/main.rs"
 
 [dependencies]
 thumbpad-format = { path = "../format", features = ["alloc"] }
-serde = { version = "1", features = ["derive"] }
-toml = "0.8"
-serialport = { version = "4", default-features = false }
+thumbpad-link = { path = "../link" }
+thumbpad-macrofile = { path = "../macrofile" }
+png = "0.17"

@@ -221,6 +221,21 @@ impl<'a> Set<'a> {
 }
 
 impl<'a> Macro<'a> {
+    #[cfg(feature = "alloc")]
+    pub fn to_owned(&self) -> OwnedMacro {
+        OwnedMacro {
+            name: alloc::string::String::from(self.name),
+            steps: self
+                .steps()
+                .map(|s| match s {
+                    Step::Keys(m, k) => OwnedStep::Keys(m, k),
+                    Step::Text(t) => OwnedStep::Text(alloc::string::String::from(t)),
+                    Step::Wait(ms) => OwnedStep::Wait(ms),
+                })
+                .collect(),
+        }
+    }
+
     pub fn steps(&self) -> impl Iterator<Item = Step<'a>> + 'a {
         let mut c = Cursor { buf: self.steps, pos: 0 };
         (0..self.step_count).map(move |_| read_step(&mut c).expect("validated by parse"))

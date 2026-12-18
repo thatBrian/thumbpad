@@ -15,6 +15,7 @@ use embassy_rp::peripherals::{DMA_CH0, USB};
 use embassy_rp::spi::{self, Spi};
 use embassy_rp::{bind_interrupts, dma, usb, Peri};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+use embassy_sync::mutex::Mutex;
 use embassy_sync::signal::Signal;
 use embassy_time::{with_timeout, Duration, Instant, Timer};
 use embassy_usb::class::cdc_acm::{CdcAcmClass, State as CdcState};
@@ -49,8 +50,8 @@ pub static PICOTOOL_ENTRIES: [embassy_rp::binary_info::EntryAddr; 3] = [
     embassy_rp::binary_info::rp_cargo_version!(),
 ];
 
-type Fb = Framebuffer<Rgb565, RawU16, BigEndian, 128, 128, { buffer_size::<Rgb565>(128, 128) }>;
-static FRAMEBUFFER: StaticCell<Fb> = StaticCell::new();
+pub type Fb = Framebuffer<Rgb565, RawU16, BigEndian, 128, 128, { buffer_size::<Rgb565>(128, 128) }>;
+static FRAMEBUFFER: StaticCell<Mutex<CriticalSectionRawMutex, Fb>> = StaticCell::new();
 static SCREEN: Signal<CriticalSectionRawMutex, Screen<'static>> = Signal::new();
 static CONFIGURED: AtomicBool = AtomicBool::new(false);
 /// Hold B at power-on: show the panel alignment test until A is pressed.
@@ -61,17 +62,18 @@ const COMBO_MS: u64 = 2000;
 const COMBO_SHOW_MS: u64 = 300;
 static NAMES: StaticCell<[&'static str; thumbpad_format::MAX_MACROS]> = StaticCell::new();
 static RX_BUF: StaticCell<[u8; thumbpad_format::MAX_SET]> = StaticCell::new();
+static RLE_BUF: StaticCell<[u8; thumbpad_proto::RLE_MAX]> = StaticCell::new();
 
 /// The macros the device runs: the set pushed with `thumbpad push`, or the
 /// built-ins when flash holds none.
 #[derive(Clone, Copy)]
-enum Macros {
+pub enum Macros {
     Builtin,
     Stored(thumbpad_format::Set<'static>),
 }
 
 impl Macros {
-    fn len(&self) -> usize {
+    pub fn len(&self) -> usize {
         match self {
             Macros::Builtin => keys::MACROS.len(),
             Macros::Stored(set) => set.len(),
@@ -112,6 +114,24 @@ impl Pad<'_> {
             rb: self.rb.is_low(),
             menu: self.menu.is_low(),
         }
+    }
+}
+
+/// Merge buttons pressed remotely (Studio, `thumbpad press`) into the
+/// physical ones.
+fn with_remote(b: Buttons, mask: u16) -> Buttons {
+    use thumbpad_proto::buttons as m;
+    let on = |bit: u16| mask & bit != 0;
+    Buttons {
+        up: b.up || on(m::UP),
+        down: b.down || on(m::DOWN),
+        left: b.left || on(m::LEFT),
+        right: b.right || on(m::RIGHT),
+        a: b.a || on(m::A),
+        b: b.b || on(m::B),
+        lb: b.lb || on(m::LB),
+        rb: b.rb || on(m::RB),
+        menu: b.menu || on(m::MENU),
     }
 }
 
@@ -198,7 +218,7 @@ async fn main(_spawner: Spawner) {
         rst: Output::new(p.PIN_4, Level::High),
     };
     let mut backlight = Output::new(p.PIN_7, Level::Low);
-    let fb = FRAMEBUFFER.init(Fb::new());
+    let fb: &'static Mutex<CriticalSectionRawMutex, Fb> = FRAMEBUFFER.init(Mutex::new(Fb::new()));
 
     // USB
     let driver = usb::Driver::new(p.USB, Irqs);
@@ -240,8 +260,9 @@ async fn main(_spawner: Spawner) {
     let cdc = CdcAcmClass::new(&mut builder, &mut cdc_state, 64);
     let mut usb = builder.build();
 
-    let macros = match store::load() {
-        Some(set) => Macros::Stored(set),
+    let loaded = store::load();
+    let macros = match loaded {
+        Some((set, _)) => Macros::Stored(set),
         None => Macros::Builtin,
     };
     let names = NAMES.init([""; thumbpad_format::MAX_MACROS]);
@@ -250,9 +271,15 @@ async fn main(_spawner: Spawner) {
         Macros::Stored(set) => set.iter().zip(names.iter_mut()).for_each(|(m, n)| *n = m.name),
     }
     let names: &'static [&'static str] = &names[..macros.len()];
-    let mut flash = store::DevFlash::new_blocking(p.FLASH);
-    let mut watchdog = embassy_rp::watchdog::Watchdog::new(p.WATCHDOG);
+    let ctx = serial::Ctx {
+        fb,
+        flash: store::DevFlash::new_blocking(p.FLASH),
+        watchdog: embassy_rp::watchdog::Watchdog::new(p.WATCHDOG),
+        macros,
+        stored: loaded.map(|(_, raw)| raw),
+    };
     let rx_buf = RX_BUF.init([0; thumbpad_format::MAX_SET]);
+    let rle_buf = RLE_BUF.init([0; thumbpad_proto::RLE_MAX]);
 
     let input = async {
         let mut app = App::new();
@@ -273,8 +300,8 @@ async fn main(_spawner: Spawner) {
         }
 
         loop {
-            let b = pad.read();
             let now = Instant::now().as_millis();
+            let b = with_remote(pad.read(), serial::remote_buttons(now));
 
             // LB + RB + Menu held for 2 s: reboot into the USB bootloader so
             // `picotool load` can flash a new build without the power switch.
@@ -330,15 +357,22 @@ async fn main(_spawner: Spawner) {
         let mut lit = false;
         loop {
             let screen = SCREEN.wait().await;
-            let combo = COMBO_PCT.load(Ordering::Relaxed);
-            let _ = if combo > 0 {
-                thumbpad_ui::draw_bootloader(fb, combo)
-            } else if EDGE_TEST.load(Ordering::Relaxed) {
-                thumbpad_ui::draw_edge_test(fb)
-            } else {
-                thumbpad_ui::draw(&screen, fb)
-            };
-            lcd.blit(fb.data()).await;
+            {
+                let mut fb = fb.lock().await;
+                let fb = &mut *fb;
+                let combo = COMBO_PCT.load(Ordering::Relaxed);
+                let _ = if combo > 0 {
+                    thumbpad_ui::draw_bootloader(fb, combo)
+                } else if EDGE_TEST.load(Ordering::Relaxed) {
+                    thumbpad_ui::draw_edge_test(fb)
+                } else {
+                    thumbpad_ui::draw(&screen, fb)
+                };
+                lcd.blit(fb.data()).await;
+            }
+            if serial::SCREEN_SUB.load(Ordering::Relaxed) {
+                serial::FRAME_DIRTY.signal(());
+            }
             if !lit {
                 backlight.set_high();
                 lit = true;
@@ -346,7 +380,7 @@ async fn main(_spawner: Spawner) {
         }
     };
 
-    let serial = serial::run(cdc, rx_buf, &mut flash, &mut watchdog, macros);
+    let serial = serial::run(cdc, rx_buf, rle_buf, ctx);
 
     join4(usb.run(), input, render, serial).await;
 }
