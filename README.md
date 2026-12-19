@@ -153,6 +153,10 @@ cargo run -p thumbpad-sim --bin thumbpad-sim
 
 If the picture on the panel looks shifted, hold **B** while switching on for an alignment test.
 
+## License
+
+[MIT](LICENSE).
+
 ## Credits
 
 Studio uses the [Inter](https://rsms.me/inter/) typeface, under the SIL Open Font License. Thumby is made by [TinyCircuits](https://tinycircuits.com); this is an independent project and is not affiliated with them.
