@@ -1,5 +1,7 @@
 //! Thumbpad Studio: edit the macros and buttons of a Thumbpad, push them to
 //! it, and try them in a live preview.
+// No console window beside the app on Windows.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 mod device;
 mod dialogs;
 mod gamepad;

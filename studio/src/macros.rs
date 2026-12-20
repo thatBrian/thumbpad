@@ -449,7 +449,11 @@ impl Studio {
         if self.recording {
             ui.add_space(6.0);
             ui.label(
-                text("Recording: type, or press shortcuts. The system keeps a few for itself (such as ⌘ Space and ⌘ Tab); add those with + Step.")
+                text(if cfg!(target_os = "macos") {
+                    "Recording: type, or press shortcuts. The system keeps a few for itself (such as ⌘ Space and ⌘ Tab); add those with + Step."
+                } else {
+                    "Recording: type, or press shortcuts. The system keeps a few for itself (such as Win L and Alt Tab); add those with + Step."
+                })
                     .color(RED),
             );
         }
