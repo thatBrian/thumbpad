@@ -234,7 +234,7 @@ fn gamepad_bindings() {
     r.step();
     assert_eq!(mode(&r), Some(mode::GAMEPAD));
 
-    r.click("L sends held ⌘ Z");
+    r.click(if cfg!(target_os = "macos") { "L sends held ⌘ Z" } else { "L sends held Win Z" });
     r.shot("8b-key-popup");
     r.click("L shortcut");
     r.h.key_press(Key::F5);
